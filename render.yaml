@@ -27,7 +27,7 @@ services:
       - key: DATABASE_POOL_TIMEOUT_SECONDS
         value: 10
       - key: DATABASE_SSL_MODE
-        value: verify-full
+        value: require
       - key: REDIS_URL
         fromService:
           type: keyvalue

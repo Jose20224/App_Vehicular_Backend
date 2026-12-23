@@ -63,7 +63,6 @@ export interface AppEnvironment {
 
 const REQUIRED_ENVIRONMENT_VARIABLES = [
   'NODE_ENV',
-  'APP_PORT',
   'API_PREFIX',
   'APP_TIMEZONE',
   'DATABASE_URL',
@@ -141,22 +140,27 @@ function isValidBase64Key(value: string | undefined): boolean {
 }
 
 export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
+  const normalizedSource: NodeJS.ProcessEnv = {
+    ...source,
+    APP_PORT: source.APP_PORT?.trim() || source.PORT?.trim(),
+  };
   const errors: string[] = [];
   for (const key of REQUIRED_ENVIRONMENT_VARIABLES) {
-    if (!source[key]?.trim()) errors.push(`Falta la variable obligatoria ${key}.`);
+    if (!normalizedSource[key]?.trim()) errors.push(`Falta la variable obligatoria ${key}.`);
   }
+  if (!normalizedSource.APP_PORT?.trim()) errors.push('Falta la variable obligatoria APP_PORT o PORT.');
 
-  const nodeEnv = required(source, 'NODE_ENV', errors);
+  const nodeEnv = required(normalizedSource, 'NODE_ENV', errors);
   if (!['development', 'test', 'production'].includes(nodeEnv)) {
     errors.push('NODE_ENV debe ser development, test o production.');
   }
 
-  const appTimezone = required(source, 'APP_TIMEZONE', errors);
+  const appTimezone = required(normalizedSource, 'APP_TIMEZONE', errors);
   if (appTimezone !== 'America/Managua') {
     errors.push('APP_TIMEZONE debe ser America/Managua para este despliegue.');
   }
 
-  const databaseUrl = required(source, 'DATABASE_URL', errors);
+  const databaseUrl = required(normalizedSource, 'DATABASE_URL', errors);
   if (!isUrl(databaseUrl, ['postgres:', 'postgresql:'])) {
     errors.push('DATABASE_URL debe ser una URL PostgreSQL válida.');
   }
@@ -168,26 +172,26 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     }
   }
 
-  const databaseCaCertPath = source.DATABASE_CA_CERT_PATH?.trim() || undefined;
+  const databaseCaCertPath = normalizedSource.DATABASE_CA_CERT_PATH?.trim() || undefined;
   if (databaseCaCertPath && !existsSync(databaseCaCertPath)) {
     errors.push('DATABASE_CA_CERT_PATH apunta a un archivo que no existe o no está montado.');
   }
 
-  const databaseSslMode = required(source, 'DATABASE_SSL_MODE', errors);
+  const databaseSslMode = required(normalizedSource, 'DATABASE_SSL_MODE', errors);
   if (!['disable', 'require', 'verify-full'].includes(databaseSslMode)) {
     errors.push('DATABASE_SSL_MODE debe ser disable, require o verify-full.');
   }
 
-  const redisUrl = required(source, 'REDIS_URL', errors);
+  const redisUrl = required(normalizedSource, 'REDIS_URL', errors);
   if (!isUrl(redisUrl, ['redis:', 'rediss:'])) {
     errors.push('REDIS_URL debe ser una URL Redis válida.');
   }
-  const redisTlsRequired = boolean(source, 'REDIS_TLS_REQUIRED', errors);
+  const redisTlsRequired = boolean(normalizedSource, 'REDIS_TLS_REQUIRED', errors);
   if (redisTlsRequired && !redisUrl.startsWith('rediss://')) {
     errors.push('REDIS_TLS_REQUIRED=true exige que REDIS_URL use rediss://.');
   }
 
-  const corsOriginsRaw = required(source, 'CORS_ORIGINS', errors);
+  const corsOriginsRaw = required(normalizedSource, 'CORS_ORIGINS', errors);
   const corsOrigins = corsOriginsRaw
     .split(',')
     .map((origin) => origin.trim())
@@ -201,7 +205,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     }
   }
 
-  const encryptionMode = required(source, 'ENCRYPTION_MODE', errors);
+  const encryptionMode = required(normalizedSource, 'ENCRYPTION_MODE', errors);
   if (!['local', 'kms'].includes(encryptionMode)) {
     errors.push('ENCRYPTION_MODE debe ser local o kms.');
   }
@@ -211,15 +215,15 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   if (encryptionMode === 'kms' && !source.AWS_KMS_BLIND_INDEX_KEY_ARN?.trim()) {
     errors.push('ENCRYPTION_MODE=kms exige AWS_KMS_BLIND_INDEX_KEY_ARN (clave HMAC dedicada).');
   }
-  const otpMode = required(source, 'OTP_MODE', errors);
+  const otpMode = required(normalizedSource, 'OTP_MODE', errors);
   if (!['mock', 'twilio'].includes(otpMode)) {
     errors.push('OTP_MODE debe ser mock o twilio.');
   }
-  const consentPolicyVersion = required(source, 'CONSENT_POLICY_VERSION', errors);
+  const consentPolicyVersion = required(normalizedSource, 'CONSENT_POLICY_VERSION', errors);
   if (consentPolicyVersion.length > 40 || !/^[A-Za-z0-9._-]+$/.test(consentPolicyVersion)) {
     errors.push('CONSENT_POLICY_VERSION debe tener hasta 40 caracteres alfanuméricos, punto, guion o guion bajo.');
   }
-  const otpMockCode = source.OTP_MOCK_CODE?.trim() || undefined;
+  const otpMockCode = normalizedSource.OTP_MOCK_CODE?.trim() || undefined;
   if (otpMode === 'mock' && (!otpMockCode || !/^\d{6}$/.test(otpMockCode))) {
     errors.push('OTP_MODE=mock exige OTP_MOCK_CODE de exactamente 6 dígitos.');
   }
@@ -229,14 +233,14 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_VERIFY_SERVICE_SID.');
   }
 
-  const jwtAccessSecret = required(source, 'JWT_ACCESS_SECRET', errors);
-  const jwtRefreshSecret = required(source, 'JWT_REFRESH_SECRET', errors);
+  const jwtAccessSecret = required(normalizedSource, 'JWT_ACCESS_SECRET', errors);
+  const jwtRefreshSecret = required(normalizedSource, 'JWT_REFRESH_SECRET', errors);
   if (jwtAccessSecret.length < 32) errors.push('JWT_ACCESS_SECRET debe tener al menos 32 caracteres.');
   if (jwtRefreshSecret.length < 32) errors.push('JWT_REFRESH_SECRET debe tener al menos 32 caracteres.');
   if (jwtAccessSecret === jwtRefreshSecret) errors.push('Los secretos JWT access y refresh deben ser distintos.');
 
-  const localDataKeyBase64 = source.LOCAL_DATA_KEY_BASE64?.trim() || undefined;
-  const localBlindIndexKeyBase64 = source.LOCAL_BLIND_INDEX_KEY_BASE64?.trim() || undefined;
+  const localDataKeyBase64 = normalizedSource.LOCAL_DATA_KEY_BASE64?.trim() || undefined;
+  const localBlindIndexKeyBase64 = normalizedSource.LOCAL_BLIND_INDEX_KEY_BASE64?.trim() || undefined;
   if (encryptionMode === 'local') {
     if (!isValidBase64Key(localDataKeyBase64)) {
       errors.push('LOCAL_DATA_KEY_BASE64 debe codificar exactamente 32 bytes en Base64.');
@@ -249,7 +253,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     }
   }
 
-  const s3CleanupMode = required(source, 'S3_CLEANUP_MODE', errors);
+  const s3CleanupMode = required(normalizedSource, 'S3_CLEANUP_MODE', errors);
   if (!['mock', 's3'].includes(s3CleanupMode)) {
     errors.push('S3_CLEANUP_MODE debe ser mock o s3.');
   }
@@ -275,24 +279,24 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('Producción exige TWILIO_VERIFY_SERVICE_SID.');
   }
 
-  const appPort = integer(source, 'APP_PORT', errors, 1, 65535);
-  const apiPrefix = required(source, 'API_PREFIX', errors).replace(/^\/+|\/+$/g, '');
+  const appPort = integer(normalizedSource, 'APP_PORT', errors, 1, 65535);
+  const apiPrefix = required(normalizedSource, 'API_PREFIX', errors).replace(/^\/+|\/+$/g, '');
   if (!apiPrefix || !/^[A-Za-z0-9/_-]+$/.test(apiPrefix)) {
     errors.push('API_PREFIX debe ser una ruta simple, por ejemplo api/v1.');
   }
-  const databasePoolMax = integer(source, 'DATABASE_POOL_MAX', errors, 1, 100);
-  const databasePoolTimeoutSeconds = integer(source, 'DATABASE_POOL_TIMEOUT_SECONDS', errors, 1, 120);
-  const rateLimitTtlMs = integer(source, 'RATE_LIMIT_TTL_MS', errors, 1000, 3600000);
-  const rateLimitMaxRequests = integer(source, 'RATE_LIMIT_MAX_REQUESTS', errors, 1, 100000);
-  const awsRegion = required(source, 'AWS_REGION', errors);
-  const awsS3PrivateBucket = required(source, 'AWS_S3_PRIVATE_BUCKET', errors);
-  const awsS3PresignUploadTtlSeconds = integer(source, 'AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS', errors, 30, 3600);
-  const awsS3PresignDownloadTtlSeconds = integer(source, 'AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS', errors, 30, 3600);
-  const jwtAccessTtlSeconds = integer(source, 'JWT_ACCESS_TTL_SECONDS', errors, 60, 86400);
-  const jwtRefreshTtlSeconds = integer(source, 'JWT_REFRESH_TTL_SECONDS', errors, 3600, 7776000);
-  const otpCodeTtlSeconds = integer(source, 'OTP_CODE_TTL_SECONDS', errors, 60, 900);
-  const otpMaxRequestsPerHour = integer(source, 'OTP_MAX_REQUESTS_PER_HOUR', errors, 1, 20);
-  const otpMaxFailedAttemptsRaw = integer(source, 'OTP_MAX_FAILED_ATTEMPTS', errors, 5, 5);
+  const databasePoolMax = integer(normalizedSource, 'DATABASE_POOL_MAX', errors, 1, 100);
+  const databasePoolTimeoutSeconds = integer(normalizedSource, 'DATABASE_POOL_TIMEOUT_SECONDS', errors, 1, 120);
+  const rateLimitTtlMs = integer(normalizedSource, 'RATE_LIMIT_TTL_MS', errors, 1000, 3600000);
+  const rateLimitMaxRequests = integer(normalizedSource, 'RATE_LIMIT_MAX_REQUESTS', errors, 1, 100000);
+  const awsRegion = required(normalizedSource, 'AWS_REGION', errors);
+  const awsS3PrivateBucket = required(normalizedSource, 'AWS_S3_PRIVATE_BUCKET', errors);
+  const awsS3PresignUploadTtlSeconds = integer(normalizedSource, 'AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS', errors, 30, 3600);
+  const awsS3PresignDownloadTtlSeconds = integer(normalizedSource, 'AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS', errors, 30, 3600);
+  const jwtAccessTtlSeconds = integer(normalizedSource, 'JWT_ACCESS_TTL_SECONDS', errors, 60, 86400);
+  const jwtRefreshTtlSeconds = integer(normalizedSource, 'JWT_REFRESH_TTL_SECONDS', errors, 3600, 7776000);
+  const otpCodeTtlSeconds = integer(normalizedSource, 'OTP_CODE_TTL_SECONDS', errors, 60, 900);
+  const otpMaxRequestsPerHour = integer(normalizedSource, 'OTP_MAX_REQUESTS_PER_HOUR', errors, 1, 20);
+  const otpMaxFailedAttemptsRaw = integer(normalizedSource, 'OTP_MAX_FAILED_ATTEMPTS', errors, 5, 5);
   const assistanceNotificationMode = (source.ASSISTANCE_NOTIFICATION_MODE?.trim() || (nodeEnv === 'production' ? 'twilio' : 'mock')) as AssistanceNotificationMode;
   if (!['mock', 'twilio'].includes(assistanceNotificationMode)) errors.push('ASSISTANCE_NOTIFICATION_MODE debe ser mock o twilio.');
   const assistanceActionTokenTtlSeconds = source.ASSISTANCE_ACTION_TOKEN_TTL_SECONDS?.trim()

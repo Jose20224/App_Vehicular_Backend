@@ -68,8 +68,9 @@ async function bootstrap(): Promise<void> {
   Logger.log(`Documentación Swagger: /docs`, 'Bootstrap');
 }
 
-void bootstrap().catch(() => {
+void bootstrap().catch((error: unknown) => {
   const logger = new Logger('Bootstrap');
-  logger.error('El proceso no pudo iniciar. Revisa la configuración y los registros protegidos de infraestructura.');
+  const message = error instanceof Error ? error.message : 'Error desconocido al iniciar.';
+  logger.error(`El proceso no pudo iniciar: ${message}`);
   process.exitCode = 1;
 });
