@@ -18,5 +18,8 @@ COPY --from=build /app/package*.json ./
 RUN npm prune --omit=dev --no-audit --no-fund
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/generated ./dist/generated
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/prisma.config.ts ./prisma.config.ts
+COPY --from=build /app/scripts/require-migration-url.cjs ./scripts/require-migration-url.cjs
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

@@ -1,0 +1,95 @@
+services:
+  - type: web
+    name: vehicular-api-test
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    preDeployCommand: npm run db:migrate
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: APP_PORT
+        value: 10000
+      - key: API_PREFIX
+        value: api/v1
+      - key: APP_TIMEZONE
+        value: America/Managua
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: DATABASE_POOL_MAX
+        value: 10
+      - key: DATABASE_POOL_TIMEOUT_SECONDS
+        value: 10
+      - key: DATABASE_SSL_MODE
+        value: verify-full
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vehicular-redis-test
+          property: connectionString
+      - key: REDIS_TLS_REQUIRED
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RATE_LIMIT_TTL_MS
+        value: 60000
+      - key: RATE_LIMIT_MAX_REQUESTS
+        value: 120
+      - key: AWS_REGION
+        value: us-east-1
+      - key: AWS_S3_PRIVATE_BUCKET
+        value: vehicular-render-test
+      - key: AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS
+        value: 300
+      - key: AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS
+        value: 600
+      - key: S3_CLEANUP_MODE
+        value: mock
+      - key: ENCRYPTION_MODE
+        value: local
+      - key: LOCAL_DATA_KEY_BASE64
+        value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      - key: LOCAL_BLIND_INDEX_KEY_BASE64
+        value: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      - key: OTP_MODE
+        value: mock
+      - key: OTP_MOCK_CODE
+        value: 123456
+      - key: OTP_CODE_TTL_SECONDS
+        value: 300
+      - key: OTP_MAX_REQUESTS_PER_HOUR
+        value: 5
+      - key: OTP_MAX_FAILED_ATTEMPTS
+        value: 5
+      - key: OTP_LOCK_MINUTES
+        value: 15
+      - key: CONSENT_POLICY_VERSION
+        value: privacy-render-test-v1
+      - key: ASSISTANCE_NOTIFICATION_MODE
+        value: mock
+      - key: FCM_MODE
+        value: mock
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL_SECONDS
+        value: 900
+      - key: JWT_REFRESH_TTL_SECONDS
+        value: 2592000
+      - key: LOG_LEVEL
+        value: info
+
+  - type: keyvalue
+    name: vehicular-redis-test
+    plan: free
+    region: oregon
+    ipAllowList:
+      - source: 0.0.0.0/0
+        description: Render internal network
