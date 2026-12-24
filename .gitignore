@@ -1,11 +1,34 @@
+# Dependencias y compilación
 node_modules/
 backend/src/generated/
 dist/
 coverage/
 *.tsbuildinfo
+.vite/
+.eslintcache
+
+# Configuración local
 .env
 .env.*
 !.env.example
-.DS_Store
-*.log
+
+# Resultados de pruebas
+playwright-report/
+test-results/
+
+# Bases de datos locales de Prisma
 backend/prisma/*.db
+backend/prisma/*.db-journal
+backend/prisma/*.db-wal
+backend/prisma/*.db-shm
+
+# Registros y archivos del sistema
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Archivos locales del IDE
+.idea/workspace.xml
+.idea/caches/
+*.iml

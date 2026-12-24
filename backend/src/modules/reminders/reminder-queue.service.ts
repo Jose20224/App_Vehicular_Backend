@@ -12,9 +12,15 @@ export class ReminderQueueService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     await this.reminders.backfillMissingSchedules();
-    await this.queue.add(REMINDER_DISPATCH_JOB, {}, {
-      jobId: 'reminder-dispatcher-v1', repeat: { every: 60_000 }, removeOnComplete: 100, removeOnFail: 500,
-    });
+    await this.queue.upsertJobScheduler(
+      'reminder-dispatcher-v1',
+      { every: 60_000 },
+      {
+        name: REMINDER_DISPATCH_JOB,
+        data: {},
+        opts: { removeOnComplete: 100, removeOnFail: 500 },
+      },
+    );
     await this.dispatchDue();
   }
 
@@ -38,7 +44,7 @@ export class ReminderQueueService implements OnModuleInit {
   }
 
   async queueSnapshot(): Promise<Record<string, number>> {
-    const counts = await this.queue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed', 'paused');
+    const counts = await this.queue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed');
     return counts;
   }
 }

@@ -1,0 +1,47 @@
+version: 1
+findings:
+  - id: "javascript-root::b099fdea63b5"
+    skill: "javascript-root"
+    source: "javascript-root"
+    severity: "info"
+    title: "JavaScript/TypeScript dependency updates"
+    location: "(unknown)"
+    line: null
+    first_seen: "2026-12-24T19:04:37.411Z"
+    last_seen: "2026-12-24T19:04:37.411Z"
+    state: "new"
+    state_changed_at: "2026-12-24T19:04:37.411Z"
+    state_reason: ""
+    rationale: "C:\\Users\\GATEWAY\\Documents\\Proyectos\\App_Vehicular_Backend\\.github\\modernize\\.memory\\runs\\20261224124527\\javascript\\js-assessment-report.md"
+    runs:
+      - "20261224124527"
+  - id: "javascript-backend::723ef4edfad3"
+    skill: "javascript-backend"
+    source: "javascript-backend"
+    severity: "info"
+    title: "JavaScript/TypeScript dependency updates"
+    location: "(unknown)"
+    line: null
+    first_seen: "2026-12-24T19:04:43.823Z"
+    last_seen: "2026-12-24T19:04:43.823Z"
+    state: "new"
+    state_changed_at: "2026-12-24T19:04:43.823Z"
+    state_reason: ""
+    rationale: "C:\\Users\\GATEWAY\\Documents\\Proyectos\\App_Vehicular_Backend\\.github\\modernize\\.memory\\runs\\20261224124527\\javascript-backend\\js-assessment-report.md"
+    runs:
+      - "20261224124527"
+  - id: "javascript-frontend::2077874f4cf8"
+    skill: "javascript-frontend"
+    source: "javascript-frontend"
+    severity: "info"
+    title: "JavaScript/TypeScript dependency updates"
+    location: "(unknown)"
+    line: null
+    first_seen: "2026-12-24T19:04:52.317Z"
+    last_seen: "2026-12-24T19:04:52.317Z"
+    state: "new"
+    state_changed_at: "2026-12-24T19:04:52.317Z"
+    state_reason: ""
+    rationale: "C:\\Users\\GATEWAY\\Documents\\Proyectos\\App_Vehicular_Backend\\.github\\modernize\\.memory\\runs\\20261224124527\\javascript-frontend\\js-assessment-report.md"
+    runs:
+      - "20261224124527"

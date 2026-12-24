@@ -12,9 +12,19 @@ export class AdsQueueService implements OnModuleInit {
       jobId: `ads-daily-startup-${Date.now()}-${process.pid}`, attempts: 6,
       backoff: { type: 'exponential', delay: 30_000 }, removeOnComplete: 30, removeOnFail: 100,
     });
-    await this.queue.add(ADS_DAILY_MAINTENANCE_JOB, {}, {
-      jobId: 'ads-daily-maintenance-v1', repeat: { every: 24 * 60 * 60 * 1000 },
-      attempts: 6, backoff: { type: 'exponential', delay: 30_000 }, removeOnComplete: 30, removeOnFail: 100,
-    });
+    await this.queue.upsertJobScheduler(
+      'ads-daily-maintenance-v1',
+      { every: 24 * 60 * 60 * 1000 },
+      {
+        name: ADS_DAILY_MAINTENANCE_JOB,
+        data: {},
+        opts: {
+          attempts: 6,
+          backoff: { type: 'exponential', delay: 30_000 },
+          removeOnComplete: 30,
+          removeOnFail: 100,
+        },
+      },
+    );
   }
 }
