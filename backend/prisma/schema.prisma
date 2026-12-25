@@ -133,9 +133,12 @@ model User {
   emailKeyVersion       String?      @map("email_key_version") @db.VarChar(100)
   emailHmac             Bytes?       @unique(map: "ux_users_email_hmac") @map("email_hmac") @db.ByteA
   emailHmacKeyVersion   String?      @map("email_hmac_key_version") @db.VarChar(100)
+  passwordHash          String?      @map("password_hash") @db.VarChar(255)
+  googleIdHmac          Bytes?       @unique(map: "ux_users_google_id_hmac") @map("google_id_hmac") @db.ByteA
   role                  UserRole     @default(user)
   status                UserStatus   @default(active)
   phoneVerifiedAt       DateTime?    @map("phone_verified_at") @db.Timestamptz(6)
+  emailVerifiedAt       DateTime?    @map("email_verified_at") @db.Timestamptz(6)
   lastLoginAt           DateTime?    @map("last_login_at") @db.Timestamptz(6)
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)

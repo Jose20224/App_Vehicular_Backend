@@ -1,6 +1,6 @@
 {
   "name": "app-vehicular",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "Aplicación vehicular: backend NestJS y cliente móvil React/Capacitor",
   "engines": { "node": ">=22.16.0" },

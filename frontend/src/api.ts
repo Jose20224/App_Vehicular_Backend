@@ -76,14 +76,14 @@ export async function api<T>(
       method: options.method || 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal || AbortSignal.timeout(20000),
+      signal: options.signal || AbortSignal.timeout(60000),
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
     throw new ApiError(
       0,
       'NETWORK_UNAVAILABLE',
-      'No podemos conectar con el servidor. Revisa tu conexión e inténtalo otra vez.',
+      'No se pudo conectar con el servidor. Si el servidor estaba en reposo (Render), puede tardar hasta 45 segundos en iniciar. Por favor, reintenta.',
     );
   }
   if (response.status === 401 && tokens && !options.public && retry) {

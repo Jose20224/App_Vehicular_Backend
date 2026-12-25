@@ -6,6 +6,8 @@ import { AuthService } from './auth.service';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 
 @ApiTags('Autenticación')
 @Controller('auth')
@@ -26,6 +28,30 @@ export class AuthController {
   @ApiOperation({ summary: 'Verificar OTP, registrar consentimiento y crear la sesión.' })
   verifyOtp(@Body() dto: VerifyOtpDto, @Req() request: Request) {
     return this.auth.verifyOtp(dto, request);
+  }
+
+  @Public()
+  @Post('email/register')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Registrar nuevo usuario con correo electrónico y contraseña.' })
+  registerEmail(@Body() dto: RegisterEmailDto, @Req() request: Request) {
+    return this.auth.registerEmail(dto, request);
+  }
+
+  @Public()
+  @Post('email/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Iniciar sesión con correo electrónico y contraseña.' })
+  loginEmail(@Body() dto: LoginEmailDto, @Req() request: Request) {
+    return this.auth.loginEmail(dto, request);
+  }
+
+  @Public()
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Iniciar sesión o registrarse utilizando cuenta de Google.' })
+  loginGoogle(@Body() dto: GoogleLoginDto, @Req() request: Request) {
+    return this.auth.loginGoogle(dto, request);
   }
 
   @Public()

@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { TooManyRequestsException } from '../../common/exceptions/too-many-requests.exception';
 import { JwtService } from '@nestjs/jwt';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client';
 import { AppConfigService } from '../../config/config.module';
 import { PrismaService } from '../../database/prisma.service';
@@ -23,6 +23,8 @@ import type { Request } from 'express';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { RequestOtpDto } from './dto/request-otp.dto';
 import type { RefreshTokenDto } from './dto/refresh-token.dto';
+import type { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
+import type { GoogleLoginDto } from './dto/google-login.dto';
 
 const OTP_REQUEST_COUNTER_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
@@ -519,6 +521,348 @@ export class AuthService {
       expires_in: this.config.value.jwtAccessTtlSeconds,
       refresh_expires_in: this.config.value.jwtRefreshTtlSeconds,
     };
+  }
+
+  private hashPassword(password: string): string {
+    const salt = randomBytes(16).toString('hex');
+    const hash = scryptSync(password, salt, 64).toString('hex');
+    return `${salt}:${hash}`;
+  }
+
+  private verifyPassword(password: string, stored: string): boolean {
+    const [salt, storedHash] = stored.split(':');
+    if (!salt || !storedHash) return false;
+    const hash = scryptSync(password, salt, 64).toString('hex');
+    return timingSafeEqual(Buffer.from(storedHash, 'hex'), Buffer.from(hash, 'hex'));
+  }
+
+  async registerEmail(dto: RegisterEmailDto, request: Request): Promise<Record<string, unknown>> {
+    const email = dto.email.trim().toLowerCase();
+    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
+    const now = new Date();
+
+    const existing = await this.prisma.user.findFirst({
+      where: { emailHmac: prismaBytes(emailIndex.digest), deletedAt: null },
+    });
+    if (existing) {
+      throw new ConflictException({
+        code: 'EMAIL_ALREADY_REGISTERED',
+        message: 'Este correo electrónico ya está asociado a una cuenta. Inicia sesión.',
+        details: {},
+      });
+    }
+
+    const encryptedEmail = await this.crypto.encrypt(email, 'users.email');
+    const passwordHash = this.hashPassword(dto.password);
+
+    const userAgent = String(request.headers['user-agent'] ?? '').slice(0, 512) || null;
+    const ipAddress = (request.ip ?? request.socket.remoteAddress ?? null)?.slice(0, 64) ?? null;
+    const encryptedIp = ipAddress ? await this.crypto.encrypt(ipAddress, 'consent_logs.ip_address') : null;
+    const encryptedUserAgent = userAgent ? await this.crypto.encrypt(userAgent, 'consent_logs.user_agent') : null;
+
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          id: generateUuidV7(),
+          emailCiphertext: prismaBytes(encryptedEmail.ciphertext),
+          emailNonce: prismaBytes(encryptedEmail.nonce),
+          emailTag: prismaBytes(encryptedEmail.tag),
+          emailEncryptedDek: prismaBytes(encryptedEmail.encryptedDek),
+          emailKeyVersion: encryptedEmail.keyVersion,
+          emailHmac: prismaBytes(emailIndex.digest),
+          emailHmacKeyVersion: emailIndex.keyVersion,
+          passwordHash,
+          displayName: dto.display_name.trim(),
+          role: 'user',
+          status: 'active',
+          emailVerifiedAt: now,
+          lastLoginAt: now,
+        },
+      });
+
+      const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice) {
+        await tx.syncDevice.update({
+          where: { id: dto.device_id },
+          data: {
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+            revokedAt: null,
+            deletedAt: null,
+            updatedAt: now,
+          },
+        });
+      } else {
+        await tx.syncDevice.create({
+          data: {
+            id: dto.device_id,
+            userId: user.id,
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+          },
+        });
+      }
+
+      await tx.consentLog.create({
+        data: {
+          id: generateUuidV7(),
+          userId: user.id,
+          consentType: 'privacy_policy',
+          policyVersion: dto.consent?.policy_version || this.config.value.consentPolicyVersion,
+          accepted: true,
+          clientCapturedAt: null,
+          receivedAt: now,
+          source: 'mobile',
+          appVersion: dto.app_version,
+          ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
+          ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
+          ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
+          ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
+          ipKeyVersion: encryptedIp?.keyVersion,
+          userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
+          userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
+          userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
+          userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
+          userAgentKeyVersion: encryptedUserAgent?.keyVersion,
+        },
+      });
+
+      const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
+      return {
+        tokens,
+        is_new_user: true,
+        user: {
+          id: user.id,
+          email,
+          display_name: user.displayName,
+          role: user.role,
+          created_at: user.createdAt,
+        },
+      };
+    });
+  }
+
+  async loginEmail(dto: LoginEmailDto, _request: Request): Promise<Record<string, unknown>> {
+    const email = dto.email.trim().toLowerCase();
+    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
+    const now = new Date();
+
+    const user = await this.prisma.user.findFirst({
+      where: { emailHmac: prismaBytes(emailIndex.digest), deletedAt: null },
+    });
+    if (!user) {
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Correo electrónico o contraseña incorrectos.',
+        details: {},
+      });
+    }
+
+    if (user.status === 'deletion_pending' || user.status === 'deleted') {
+      throw new ConflictException({
+        code: 'ACCOUNT_DELETION_PENDING',
+        message: 'La cuenta está en proceso de eliminación.',
+        details: {},
+      });
+    }
+    if (user.status === 'suspended') {
+      throw new ForbiddenException({
+        code: 'ACCOUNT_SUSPENDED',
+        message: 'La cuenta está suspendida. Contacta con soporte.',
+        details: {},
+      });
+    }
+
+    if (!user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Correo electrónico o contraseña incorrectos.',
+        details: {},
+      });
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: now, updatedAt: now },
+      });
+
+      const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice) {
+        await tx.syncDevice.update({
+          where: { id: dto.device_id },
+          data: {
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+            revokedAt: null,
+            deletedAt: null,
+            updatedAt: now,
+          },
+        });
+      } else {
+        await tx.syncDevice.create({
+          data: {
+            id: dto.device_id,
+            userId: user.id,
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+          },
+        });
+      }
+
+      const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
+      return {
+        tokens,
+        is_new_user: false,
+        user: {
+          id: user.id,
+          email,
+          display_name: user.displayName,
+          role: user.role,
+          created_at: user.createdAt,
+        },
+      };
+    });
+  }
+
+  async loginGoogle(dto: GoogleLoginDto, request: Request): Promise<Record<string, unknown>> {
+    const email = dto.email.trim().toLowerCase();
+    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
+    const googleIndex = await this.crypto.blindIndex(dto.google_id, 'users.google_id');
+    const now = new Date();
+
+    const userAgent = String(request.headers['user-agent'] ?? '').slice(0, 512) || null;
+    const ipAddress = (request.ip ?? request.socket.remoteAddress ?? null)?.slice(0, 64) ?? null;
+    const encryptedIp = ipAddress ? await this.crypto.encrypt(ipAddress, 'consent_logs.ip_address') : null;
+    const encryptedUserAgent = userAgent ? await this.crypto.encrypt(userAgent, 'consent_logs.user_agent') : null;
+
+    return this.prisma.$transaction(async (tx) => {
+      let user = await tx.user.findFirst({
+        where: {
+          OR: [
+            { googleIdHmac: prismaBytes(googleIndex.digest) },
+            { emailHmac: prismaBytes(emailIndex.digest) },
+          ],
+          deletedAt: null,
+        },
+      });
+
+      let isNewUser = false;
+      if (!user) {
+        const encryptedEmail = await this.crypto.encrypt(email, 'users.email');
+        user = await tx.user.create({
+          data: {
+            id: generateUuidV7(),
+            googleIdHmac: prismaBytes(googleIndex.digest),
+            emailCiphertext: prismaBytes(encryptedEmail.ciphertext),
+            emailNonce: prismaBytes(encryptedEmail.nonce),
+            emailTag: prismaBytes(encryptedEmail.tag),
+            emailEncryptedDek: prismaBytes(encryptedEmail.encryptedDek),
+            emailKeyVersion: encryptedEmail.keyVersion,
+            emailHmac: prismaBytes(emailIndex.digest),
+            emailHmacKeyVersion: emailIndex.keyVersion,
+            displayName: dto.display_name.trim() || 'Usuario Google',
+            role: 'user',
+            status: 'active',
+            emailVerifiedAt: now,
+            lastLoginAt: now,
+          },
+        });
+        isNewUser = true;
+      } else {
+        if (user.status === 'deletion_pending' || user.status === 'deleted') {
+          throw new ConflictException({
+            code: 'ACCOUNT_DELETION_PENDING',
+            message: 'La cuenta está en proceso de eliminación.',
+            details: {},
+          });
+        }
+        if (user.status === 'suspended') {
+          throw new ForbiddenException({
+            code: 'ACCOUNT_SUSPENDED',
+            message: 'La cuenta está suspendida. Contacta con soporte.',
+            details: {},
+          });
+        }
+        user = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            googleIdHmac: prismaBytes(googleIndex.digest),
+            lastLoginAt: now,
+            emailVerifiedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+
+      const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice) {
+        await tx.syncDevice.update({
+          where: { id: dto.device_id },
+          data: {
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+            revokedAt: null,
+            deletedAt: null,
+            updatedAt: now,
+          },
+        });
+      } else {
+        await tx.syncDevice.create({
+          data: {
+            id: dto.device_id,
+            userId: user.id,
+            platform: dto.platform,
+            clientVersion: dto.app_version,
+            lastSeenAt: now,
+          },
+        });
+      }
+
+      if (isNewUser) {
+        await tx.consentLog.create({
+          data: {
+            id: generateUuidV7(),
+            userId: user.id,
+            consentType: 'privacy_policy',
+            policyVersion: dto.consent?.policy_version || this.config.value.consentPolicyVersion,
+            accepted: true,
+            clientCapturedAt: null,
+            receivedAt: now,
+            source: 'mobile',
+            appVersion: dto.app_version,
+            ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
+            ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
+            ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
+            ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
+            ipKeyVersion: encryptedIp?.keyVersion,
+            userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
+            userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
+            userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
+            userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
+            userAgentKeyVersion: encryptedUserAgent?.keyVersion,
+          },
+        });
+      }
+
+      const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
+      return {
+        tokens,
+        is_new_user: isNewUser,
+        user: {
+          id: user.id,
+          email,
+          display_name: user.displayName,
+          role: user.role,
+          created_at: user.createdAt,
+        },
+      };
+    });
   }
 
   private async clearOtpChallengeKey(phoneKey: string): Promise<void> {
