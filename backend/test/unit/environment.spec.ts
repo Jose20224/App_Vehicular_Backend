@@ -164,6 +164,18 @@ describe('validateEnvironment', () => {
 
     expect(() => validateEnvironment(env)).toThrow(/DATABASE_URL debe utilizar el rol app_runtime/);
   });
+
+  it('acepta app_runtime con sufijo de proyecto de Supabase Pooler', () => {
+    const env = validEnvironment();
+    env.DATABASE_URL = 'postgresql://app_runtime.cotoemefulugclovxlnc:secret@aws-2-us-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true';
+    expect(validateEnvironment(env).databaseUrl).toContain('app_runtime.cotoemefulugclovxlnc');
+  });
+
+  it('rechaza el rol postgres aunque tenga sufijo de proyecto de Supabase Pooler', () => {
+    const env = validEnvironment();
+    env.DATABASE_URL = 'postgresql://postgres.cotoemefulugclovxlnc:secret@aws-2-us-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true';
+    expect(() => validateEnvironment(env)).toThrow(/DATABASE_URL debe utilizar el rol app_runtime/);
+  });
 });
 
 

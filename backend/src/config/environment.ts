@@ -172,7 +172,8 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
 
   if (isUrl(databaseUrl, ['postgres:', 'postgresql:'])) {
     const username = decodeURIComponent(new URL(databaseUrl).username);
-    if (username !== 'app_runtime') {
+    const isRuntimeRole = username === 'app_runtime' || /^app_runtime\.[a-z0-9-]+$/i.test(username);
+    if (!isRuntimeRole) {
       errors.push('DATABASE_URL debe utilizar el rol app_runtime, nunca el rol de migraciones.');
     }
   }
