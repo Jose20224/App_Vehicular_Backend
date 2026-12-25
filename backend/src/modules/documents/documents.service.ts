@@ -193,7 +193,7 @@ export class DocumentsService {
     const now = new Date();
     if (doc.pendingObjectKey && doc.pendingUrlIssuedAt) {
       const ageMs = now.getTime() - doc.pendingUrlIssuedAt.getTime();
-      const ttlMs = this.config.value.awsS3PresignUploadTtlSeconds * 1000;
+      const ttlMs = this.config.value.supabaseStorageUploadTtlSeconds * 1000;
       if (ageMs < ttlMs) {
         const sameMetadata = doc.pendingContentType === dto.content_type && doc.pendingSizeBytes === BigInt(dto.size_bytes);
         throw new ConflictException({ code: 'DOCUMENT_UPLOAD_ALREADY_PENDING',

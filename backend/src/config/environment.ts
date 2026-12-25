@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 export type NodeEnvironment = 'development' | 'test' | 'production';
-export type EncryptionMode = 'local' | 'kms';
+export type EncryptionMode = 'local' | 'supabase-vault';
+export type StorageMode = 'mock' | 'supabase';
 export type OtpMode = 'mock' | 'twilio';
 export type DatabaseSslMode = 'disable' | 'require' | 'verify-full';
-export type S3CleanupMode = 'mock' | 's3';
 export type FcmMode = 'mock' | 'firebase';
 export type AssistanceNotificationMode = 'mock' | 'twilio';
 
@@ -23,16 +23,17 @@ export interface AppEnvironment {
   corsOrigins: string[];
   rateLimitTtlMs: number;
   rateLimitMaxRequests: number;
-  awsRegion: string;
-  awsS3PrivateBucket: string;
-  awsS3PresignUploadTtlSeconds: number;
-  awsS3PresignDownloadTtlSeconds: number;
-  awsKmsKeyArn?: string;
-  awsKmsBlindIndexKeyArn?: string;
-  s3CleanupMode: S3CleanupMode;
+  storageMode: StorageMode;
+  supabaseUrl?: string;
+  supabaseServiceRoleKey?: string;
+  supabaseStorageBucket?: string;
+  supabaseStorageUploadTtlSeconds: number;
+  supabaseStorageDownloadTtlSeconds: number;
   encryptionMode: EncryptionMode;
   localDataKeyBase64?: string;
   localBlindIndexKeyBase64?: string;
+  supabaseVaultDataKeyName?: string;
+  supabaseVaultBlindIndexKeyName?: string;
   otpMode: OtpMode;
   otpMockCode?: string;
   otpCodeTtlSeconds: number;
@@ -59,6 +60,13 @@ export interface AppEnvironment {
   fcmMode: FcmMode;
   firebaseServiceAccountBase64?: string;
   firebaseProjectId?: string;
+  appAndroidLatestVersion?: string;
+  appAndroidLatestVersionCode?: number;
+  appAndroidMinVersionCode: number;
+  appAndroidApkUrl?: string;
+  appAndroidApkSha256?: string;
+  appAndroidReleaseNotes?: string;
+  appAndroidForceUpdate: boolean;
 }
 
 const REQUIRED_ENVIRONMENT_VARIABLES = [
@@ -74,11 +82,8 @@ const REQUIRED_ENVIRONMENT_VARIABLES = [
   'CORS_ORIGINS',
   'RATE_LIMIT_TTL_MS',
   'RATE_LIMIT_MAX_REQUESTS',
-  'AWS_REGION',
-  'AWS_S3_PRIVATE_BUCKET',
-  'AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS',
-  'AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS',
-  'S3_CLEANUP_MODE',
+  'STORAGE_MODE',
+  'SUPABASE_STORAGE_DOWNLOAD_TTL_SECONDS',
   'CONSENT_POLICY_VERSION',
   'OTP_CODE_TTL_SECONDS',
   'OTP_MAX_REQUESTS_PER_HOUR',
@@ -206,14 +211,8 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   }
 
   const encryptionMode = required(normalizedSource, 'ENCRYPTION_MODE', errors);
-  if (!['local', 'kms'].includes(encryptionMode)) {
-    errors.push('ENCRYPTION_MODE debe ser local o kms.');
-  }
-  if (encryptionMode === 'kms' && !source.AWS_KMS_KEY_ARN?.trim()) {
-    errors.push('ENCRYPTION_MODE=kms exige AWS_KMS_KEY_ARN.');
-  }
-  if (encryptionMode === 'kms' && !source.AWS_KMS_BLIND_INDEX_KEY_ARN?.trim()) {
-    errors.push('ENCRYPTION_MODE=kms exige AWS_KMS_BLIND_INDEX_KEY_ARN (clave HMAC dedicada).');
+  if (!['local', 'supabase-vault'].includes(encryptionMode)) {
+    errors.push('ENCRYPTION_MODE debe ser local o supabase-vault.');
   }
   const otpMode = required(normalizedSource, 'OTP_MODE', errors);
   if (!['mock', 'twilio'].includes(otpMode)) {
@@ -241,6 +240,8 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
 
   const localDataKeyBase64 = normalizedSource.LOCAL_DATA_KEY_BASE64?.trim() || undefined;
   const localBlindIndexKeyBase64 = normalizedSource.LOCAL_BLIND_INDEX_KEY_BASE64?.trim() || undefined;
+  const supabaseVaultDataKeyName = normalizedSource.SUPABASE_VAULT_DATA_KEY_NAME?.trim() || undefined;
+  const supabaseVaultBlindIndexKeyName = normalizedSource.SUPABASE_VAULT_BLIND_INDEX_KEY_NAME?.trim() || undefined;
   if (encryptionMode === 'local') {
     if (!isValidBase64Key(localDataKeyBase64)) {
       errors.push('LOCAL_DATA_KEY_BASE64 debe codificar exactamente 32 bytes en Base64.');
@@ -252,28 +253,48 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
       errors.push('LOCAL_DATA_KEY_BASE64 y LOCAL_BLIND_INDEX_KEY_BASE64 deben ser claves distintas.');
     }
   }
+  if (encryptionMode === 'supabase-vault') {
+    if (!supabaseVaultDataKeyName) errors.push('ENCRYPTION_MODE=supabase-vault exige SUPABASE_VAULT_DATA_KEY_NAME.');
+    if (!supabaseVaultBlindIndexKeyName) errors.push('ENCRYPTION_MODE=supabase-vault exige SUPABASE_VAULT_BLIND_INDEX_KEY_NAME.');
+    if (supabaseVaultDataKeyName && supabaseVaultBlindIndexKeyName && supabaseVaultDataKeyName === supabaseVaultBlindIndexKeyName) {
+      errors.push('SUPABASE_VAULT_DATA_KEY_NAME y SUPABASE_VAULT_BLIND_INDEX_KEY_NAME deben ser nombres distintos.');
+    }
+  }
 
-  const s3CleanupMode = required(normalizedSource, 'S3_CLEANUP_MODE', errors);
-  if (!['mock', 's3'].includes(s3CleanupMode)) {
-    errors.push('S3_CLEANUP_MODE debe ser mock o s3.');
+  const storageMode = required(normalizedSource, 'STORAGE_MODE', errors);
+  if (!['mock', 'supabase'].includes(storageMode)) {
+    errors.push('STORAGE_MODE debe ser mock o supabase.');
+  }
+  const supabaseUrl = normalizedSource.SUPABASE_URL?.trim() || undefined;
+  const supabaseServiceRoleKey = normalizedSource.SUPABASE_SERVICE_ROLE_KEY?.trim() || undefined;
+  const supabaseStorageBucket = normalizedSource.SUPABASE_STORAGE_BUCKET?.trim() || undefined;
+  if (storageMode === 'supabase') {
+    if (!supabaseUrl || !isUrl(supabaseUrl, ['https:', 'http:'])) {
+      errors.push('STORAGE_MODE=supabase exige SUPABASE_URL HTTP/HTTPS válida.');
+    }
+    if (!supabaseServiceRoleKey || supabaseServiceRoleKey.length < 32) {
+      errors.push('STORAGE_MODE=supabase exige SUPABASE_SERVICE_ROLE_KEY con al menos 32 caracteres.');
+    }
+    if (!supabaseStorageBucket || !/^[A-Za-z0-9._-]+$/.test(supabaseStorageBucket)) {
+      errors.push('STORAGE_MODE=supabase exige SUPABASE_STORAGE_BUCKET válido.');
+    }
   }
 
   if (nodeEnv === 'production') {
     if (databaseSslMode !== 'verify-full') {
       errors.push('Producción exige DATABASE_SSL_MODE=verify-full.');
     }
-    if (encryptionMode !== 'kms') {
-      errors.push('Producción exige ENCRYPTION_MODE=kms; el cifrado local está prohibido.');
+    if (encryptionMode !== 'supabase-vault') {
+      errors.push('Producción exige ENCRYPTION_MODE=supabase-vault; el cifrado local está prohibido.');
     }
     if (otpMode !== 'twilio') errors.push('Producción exige OTP_MODE=twilio.');
     if (otpMockCode) errors.push('Producción no puede definir OTP_MOCK_CODE.');
-    if (s3CleanupMode !== 's3') errors.push('Producción exige S3_CLEANUP_MODE=s3 para procesar eliminaciones.');
-    if (!source.AWS_KMS_BLIND_INDEX_KEY_ARN?.trim()) errors.push('Producción exige AWS_KMS_BLIND_INDEX_KEY_ARN.');
+    if (storageMode !== 'supabase') errors.push('Producción exige STORAGE_MODE=supabase.');
+    if (!supabaseUrl?.startsWith('https://')) errors.push('Producción exige SUPABASE_URL HTTPS.');
     if (!redisTlsRequired) errors.push('Producción exige REDIS_TLS_REQUIRED=true.');
     if (localDataKeyBase64 || localBlindIndexKeyBase64) {
       errors.push('Producción no puede contener claves locales de cifrado.');
     }
-    if (!source.AWS_KMS_KEY_ARN?.trim()) errors.push('Producción exige AWS_KMS_KEY_ARN.');
     if (!source.TWILIO_ACCOUNT_SID?.trim()) errors.push('Producción exige TWILIO_ACCOUNT_SID.');
     if (!source.TWILIO_AUTH_TOKEN?.trim()) errors.push('Producción exige TWILIO_AUTH_TOKEN.');
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('Producción exige TWILIO_VERIFY_SERVICE_SID.');
@@ -288,10 +309,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   const databasePoolTimeoutSeconds = integer(normalizedSource, 'DATABASE_POOL_TIMEOUT_SECONDS', errors, 1, 120);
   const rateLimitTtlMs = integer(normalizedSource, 'RATE_LIMIT_TTL_MS', errors, 1000, 3600000);
   const rateLimitMaxRequests = integer(normalizedSource, 'RATE_LIMIT_MAX_REQUESTS', errors, 1, 100000);
-  const awsRegion = required(normalizedSource, 'AWS_REGION', errors);
-  const awsS3PrivateBucket = required(normalizedSource, 'AWS_S3_PRIVATE_BUCKET', errors);
-  const awsS3PresignUploadTtlSeconds = integer(normalizedSource, 'AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS', errors, 30, 3600);
-  const awsS3PresignDownloadTtlSeconds = integer(normalizedSource, 'AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS', errors, 30, 3600);
+  const supabaseStorageDownloadTtlSeconds = integer(normalizedSource, 'SUPABASE_STORAGE_DOWNLOAD_TTL_SECONDS', errors, 30, 604800);
   const jwtAccessTtlSeconds = integer(normalizedSource, 'JWT_ACCESS_TTL_SECONDS', errors, 60, 86400);
   const jwtRefreshTtlSeconds = integer(normalizedSource, 'JWT_REFRESH_TTL_SECONDS', errors, 3600, 7776000);
   const otpCodeTtlSeconds = integer(normalizedSource, 'OTP_CODE_TTL_SECONDS', errors, 60, 900);
@@ -334,6 +352,33 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     else { try { JSON.parse(Buffer.from(firebaseServiceAccountBase64, 'base64').toString('utf8')); } catch { errors.push('FIREBASE_SERVICE_ACCOUNT_BASE64 debe contener una cuenta de servicio JSON válida en Base64.'); } }
     if (!firebaseProjectId) errors.push('FCM_MODE=firebase exige FIREBASE_PROJECT_ID.');
   }
+  const appAndroidLatestVersion = source.APP_ANDROID_LATEST_VERSION?.trim() || undefined;
+  if (appAndroidLatestVersion && !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(appAndroidLatestVersion)) {
+    errors.push('APP_ANDROID_LATEST_VERSION debe tener formato SemVer (ej. 0.3.3).');
+  }
+  const appAndroidLatestVersionCode = source.APP_ANDROID_LATEST_VERSION_CODE?.trim()
+    ? integer(source, 'APP_ANDROID_LATEST_VERSION_CODE', errors, 1, 2_147_483_647)
+    : undefined;
+  const appAndroidMinVersionCode = source.APP_ANDROID_MIN_VERSION_CODE?.trim()
+    ? integer(source, 'APP_ANDROID_MIN_VERSION_CODE', errors, 1, 2_147_483_647)
+    : 1;
+  if (appAndroidLatestVersionCode !== undefined && appAndroidMinVersionCode > appAndroidLatestVersionCode) {
+    errors.push('APP_ANDROID_MIN_VERSION_CODE no puede ser mayor que APP_ANDROID_LATEST_VERSION_CODE.');
+  }
+  const appAndroidApkUrl = source.APP_ANDROID_APK_URL?.trim() || undefined;
+  if (appAndroidApkUrl && !isUrl(appAndroidApkUrl, ['https:'])) {
+    errors.push('APP_ANDROID_APK_URL debe ser una URL HTTPS válida.');
+  }
+  const appAndroidApkSha256 = source.APP_ANDROID_APK_SHA256?.trim().toLowerCase() || undefined;
+  if (appAndroidApkSha256 && !/^[a-f0-9]{64}$/.test(appAndroidApkSha256)) {
+    errors.push('APP_ANDROID_APK_SHA256 debe ser un hash hexadecimal SHA-256 de 64 caracteres.');
+  }
+  const appAndroidReleaseNotes = source.APP_ANDROID_RELEASE_NOTES?.trim().slice(0, 1000) || undefined;
+  const appAndroidForceUpdateRaw = source.APP_ANDROID_FORCE_UPDATE?.trim().toLowerCase();
+  if (appAndroidForceUpdateRaw && !['true', 'false'].includes(appAndroidForceUpdateRaw)) {
+    errors.push('APP_ANDROID_FORCE_UPDATE solo acepta true o false.');
+  }
+  const appAndroidForceUpdate = appAndroidForceUpdateRaw === 'true';
 
   if (errors.length > 0) {
     throw new Error(`Configuración inválida. La aplicación no puede iniciar:\n- ${[...new Set(errors)].join('\n- ')}`);
@@ -355,16 +400,17 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     corsOrigins,
     rateLimitTtlMs,
     rateLimitMaxRequests,
-    awsRegion,
-    awsS3PrivateBucket,
-    awsS3PresignUploadTtlSeconds,
-    awsS3PresignDownloadTtlSeconds,
-    awsKmsKeyArn: source.AWS_KMS_KEY_ARN?.trim() || undefined,
-    awsKmsBlindIndexKeyArn: source.AWS_KMS_BLIND_INDEX_KEY_ARN?.trim() || undefined,
-    s3CleanupMode: s3CleanupMode as S3CleanupMode,
+    storageMode: storageMode as StorageMode,
+    supabaseUrl,
+    supabaseServiceRoleKey,
+    supabaseStorageBucket,
+    supabaseStorageUploadTtlSeconds: 7200,
+    supabaseStorageDownloadTtlSeconds,
     encryptionMode: encryptionMode as EncryptionMode,
     localDataKeyBase64,
     localBlindIndexKeyBase64,
+    supabaseVaultDataKeyName,
+    supabaseVaultBlindIndexKeyName,
     otpMode: otpMode as OtpMode,
     otpMockCode,
     otpCodeTtlSeconds,
@@ -387,5 +433,12 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     fcmMode,
     firebaseServiceAccountBase64,
     firebaseProjectId,
+    appAndroidLatestVersion,
+    appAndroidLatestVersionCode,
+    appAndroidMinVersionCode,
+    appAndroidApkUrl,
+    appAndroidApkSha256,
+    appAndroidReleaseNotes,
+    appAndroidForceUpdate,
   };
 }

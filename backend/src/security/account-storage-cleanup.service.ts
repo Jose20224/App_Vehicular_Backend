@@ -1,33 +1,40 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import {
-  DeleteObjectsCommand,
-  ListObjectVersionsCommand,
-  S3Client,
-  type ObjectIdentifier,
-} from '@aws-sdk/client-s3';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AppConfigService } from '../config/config.module';
 
 @Injectable()
 export class AccountStorageCleanupService {
   private readonly logger = new Logger(AccountStorageCleanupService.name);
-  private readonly s3?: S3Client;
+  private readonly supabase?: SupabaseClient;
 
   constructor(private readonly config: AppConfigService) {
-    if (config.value.s3CleanupMode === 's3') {
-      this.s3 = new S3Client({ region: config.value.awsRegion });
+    if (config.value.storageMode === 'supabase') {
+      if (!config.value.supabaseUrl || !config.value.supabaseServiceRoleKey) {
+        throw new Error('La configuración de Supabase Storage está incompleta.');
+      }
+      this.supabase = createClient(config.value.supabaseUrl, config.value.supabaseServiceRoleKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
     }
   }
 
   async deleteUserObjects(userId: string): Promise<'deleted' | 'simulated'> {
-    if (this.config.value.s3CleanupMode === 'mock') return 'simulated';
-    if (!this.s3) throw new Error('Cliente S3 no inicializado.');
+    if (this.config.value.storageMode === 'mock') return 'simulated';
+    if (!this.supabase) throw new Error('Cliente Supabase Storage no inicializado.');
 
     const prefixes = [`users/${userId}/`, `exports/${userId}/`];
     try {
       for (const prefix of prefixes) await this.deletePrefix(prefix);
       return 'deleted';
-    } catch {
-      this.logger.error(JSON.stringify({ event: 'account_storage_cleanup_failed' }));
+    } catch (error) {
+      this.logger.error(JSON.stringify({
+        event: 'account_storage_cleanup_failed',
+        reason: error instanceof Error ? error.message : 'Error desconocido',
+      }));
       throw new ServiceUnavailableException({
         code: 'ACCOUNT_DELETION_PENDING',
         message: 'La cuenta quedó protegida y la eliminación de archivos está pendiente. Repite la solicitud para completar el proceso.',
@@ -37,31 +44,52 @@ export class AccountStorageCleanupService {
   }
 
   private async deletePrefix(prefix: string): Promise<void> {
-    let keyMarker: string | undefined;
-    let versionIdMarker: string | undefined;
-    do {
-      const page = await this.s3!.send(new ListObjectVersionsCommand({
-        Bucket: this.config.value.awsS3PrivateBucket,
-        Prefix: prefix,
-        MaxKeys: 1000,
-        ...(keyMarker ? { KeyMarker: keyMarker } : {}),
-        ...(versionIdMarker ? { VersionIdMarker: versionIdMarker } : {}),
-      }));
-      const objects: ObjectIdentifier[] = [
-        ...(page.Versions ?? []).map((item) => ({ Key: item.Key!, VersionId: item.VersionId })),
-        ...(page.DeleteMarkers ?? []).map((item) => ({ Key: item.Key!, VersionId: item.VersionId })),
-      ].filter((item) => Boolean(item.Key));
+    const bucket = this.storageBucket();
+    const normalized = prefix.replace(/\/+$/, '');
+    const visitedFolders = new Set<string>();
+    let offset = 0;
 
-      if (objects.length > 0) {
-        const deleted = await this.s3!.send(new DeleteObjectsCommand({
-          Bucket: this.config.value.awsS3PrivateBucket,
-          Delete: { Objects: objects, Quiet: true },
-        }));
-        if (deleted.Errors?.length) throw new Error('S3 no pudo eliminar todas las versiones solicitadas.');
+    while (true) {
+      const { data, error } = await bucket.list(normalized, {
+        limit: 1000,
+        offset,
+        sortBy: { column: 'name', order: 'asc' },
+      });
+      if (error || !data) throw error ?? new Error('Supabase no devolvió el listado de objetos.');
+      if (data.length === 0) break;
+
+      const files: string[] = [];
+      let newFolders = 0;
+      for (const item of data) {
+        const objectPath = `${normalized}/${item.name}`;
+        if (item.id === null) {
+          if (!visitedFolders.has(objectPath)) {
+            visitedFolders.add(objectPath);
+            newFolders += 1;
+            await this.deletePrefix(objectPath);
+          }
+        } else {
+          files.push(objectPath);
+        }
       }
 
-      keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
-      versionIdMarker = page.IsTruncated ? page.NextVersionIdMarker : undefined;
-    } while (keyMarker || versionIdMarker);
+      if (files.length > 0) {
+        const { error: removeError } = await bucket.remove(files);
+        if (removeError) throw removeError;
+        // Files were removed from the listing, so restart pagination for remaining items.
+        if (data.length < 1000 && newFolders === 0) break;
+        offset = 0;
+        continue;
+      }
+
+      if (data.length < 1000) break;
+      offset += data.length;
+    }
+  }
+
+  private storageBucket() {
+    const bucket = this.config.value.supabaseStorageBucket;
+    if (!this.supabase || !bucket) throw new Error('Supabase Storage no está inicializado.');
+    return this.supabase.storage.from(bucket);
   }
 }

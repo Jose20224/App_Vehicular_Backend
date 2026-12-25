@@ -7,6 +7,7 @@ import { Dashboard, VehicleDetail, VehicleForm } from './pages/Vehicles';
 import { DocumentDetail, DocumentForm, PolicyForm, PolicyDetail } from './pages/Documents';
 import { Capacitor } from '@capacitor/core';
 import { API_BASE } from './api';
+import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 const Directory = lazy(() => import('./pages/Directory'));
 const AssistancePages = lazy(() => import('./pages/Assistance'));
 const SettingsPages = lazy(() => import('./pages/Settings'));
@@ -80,6 +81,7 @@ export function App() {
       <a className="skip-link" href="#main">
         Saltar al contenido
       </a>
+      <AppUpdatePrompt />
       <Routes>
         <Route path="/bienvenida" element={<Welcome />} />
         <Route path="/ingresar" element={<Login />} />

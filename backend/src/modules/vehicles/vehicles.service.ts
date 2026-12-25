@@ -313,7 +313,7 @@ export class VehiclesService {
       const updated = await tx.vehicle.updateMany({
         where: { id, userId, deletedAt: null },
         // Conserva las keys privadas en el tombstone para que un futuro
-        // reconciliador pueda completar la limpieza si S3 no responde.
+        // reconciliador pueda completar la limpieza si el almacenamiento no responde.
         data: { deletedAt },
       });
       if (updated.count !== 1) throw this.notFound();

@@ -108,7 +108,7 @@ describe('signed document upload', () => {
     ).rejects.toThrow('modo simulado');
     expect(fetch).toHaveBeenCalledOnce();
   });
-  it('sends the file to S3 without bearer credentials and confirms after PUT', async () => {
+  it('sends the file to storage without bearer credentials and confirms after PUT', async () => {
     setTokens(token);
     const fetch = vi
       .fn()

@@ -1181,3 +1181,34 @@ summary {
     grid-template-columns: 1fr;
   }
 }
+.update-badge {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft, #e8f0fe);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.update-notes {
+  white-space: pre-line;
+  margin: 10px 0;
+}
+.update-progress {
+  margin: 12px 0;
+}
+.update-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line, #e2e8f0);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.update-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.2s ease;
+}

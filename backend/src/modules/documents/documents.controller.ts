@@ -59,7 +59,7 @@ export class DocumentsController {
   @Post('documents/:id/confirm')
   @HttpCode(HttpStatus.OK)
   @ResourceOwner('vehicle_document')
-  @ApiOperation({ summary: 'Verificar el objeto en S3 y marcarlo disponible solo tras validar contenido real.' })
+  @ApiOperation({ summary: 'Verificar el objeto en almacenamiento y marcarlo disponible solo tras validar contenido real.' })
   confirm(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.documents.confirmUpload(user.id, id);
   }

@@ -127,7 +127,7 @@ export async function uploadDocument(id: string, file: File) {
   });
   if (signed.simulated)
     throw new Error(
-      'El almacenamiento está en modo simulado. Configura S3 para subir archivos reales.',
+      'El almacenamiento está en modo simulado. Configura Supabase Storage para subir archivos reales.',
     );
   const response = await fetch(signed.upload_url, {
     method: 'PUT',

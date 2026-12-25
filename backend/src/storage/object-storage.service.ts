@@ -1,12 +1,5 @@
 import { ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import {
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AppConfigService } from '../config/config.module';
 
 export interface SignedUpload {
@@ -24,11 +17,20 @@ export interface StoredObjectMetadata {
 @Injectable()
 export class ObjectStorageService {
   private readonly logger = new Logger(ObjectStorageService.name);
-  private readonly s3?: S3Client;
+  private readonly supabase?: SupabaseClient;
 
   constructor(private readonly config: AppConfigService) {
-    if (config.value.s3CleanupMode === 's3') {
-      this.s3 = new S3Client({ region: config.value.awsRegion });
+    if (config.value.storageMode === 'supabase') {
+      if (!config.value.supabaseUrl || !config.value.supabaseServiceRoleKey) {
+        throw new Error('La configuración de Supabase Storage está incompleta.');
+      }
+      this.supabase = createClient(config.value.supabaseUrl, config.value.supabaseServiceRoleKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
     }
   }
 
@@ -37,11 +39,11 @@ export class ObjectStorageService {
     contentType: string,
     contentLength: number,
   ): Promise<SignedUpload> {
-    const expiresInSeconds = this.config.value.awsS3PresignUploadTtlSeconds;
+    const expiresInSeconds = this.config.value.supabaseStorageUploadTtlSeconds;
     const requiredHeaders = { 'Content-Type': contentType, 'Content-Length': String(contentLength) };
-    if (!this.s3) {
+    if (!this.supabase) {
       return {
-        url: `https://s3.mock.invalid/upload/${encodeURIComponent(key)}?expires_in=${expiresInSeconds}`,
+        url: `https://storage.mock.invalid/upload/${encodeURIComponent(key)}?expires_in=${expiresInSeconds}`,
         expiresInSeconds,
         requiredHeaders,
         simulated: true,
@@ -49,19 +51,12 @@ export class ObjectStorageService {
     }
 
     try {
-      const url = await getSignedUrl(
-        this.s3,
-        new PutObjectCommand({
-          Bucket: this.config.value.awsS3PrivateBucket,
-          Key: key,
-          ContentType: contentType,
-          ContentLength: contentLength,
-        }),
-        { expiresIn: expiresInSeconds },
-      );
-      return { url, expiresInSeconds, requiredHeaders, simulated: false };
-    } catch {
-      this.logger.error('No fue posible generar una URL de subida firmada.');
+      const bucket = this.storageBucket();
+      const { data, error } = await bucket.createSignedUploadUrl(key);
+      if (error || !data) throw error ?? new Error('Supabase no devolvió una URL de subida.');
+      return { url: data.signedUrl, expiresInSeconds, requiredHeaders, simulated: false };
+    } catch (error) {
+      this.logger.error(`No fue posible generar una URL de subida firmada: ${this.errorMessage(error)}`);
       throw new ServiceUnavailableException({
         code: 'STORAGE_SIGNING_UNAVAILABLE',
         message: 'El almacenamiento de archivos no está disponible temporalmente.',
@@ -71,22 +66,20 @@ export class ObjectStorageService {
   }
 
   async createDownloadUrl(key: string): Promise<{ url: string; expiresInSeconds: number; simulated: boolean }> {
-    const expiresInSeconds = this.config.value.awsS3PresignDownloadTtlSeconds;
-    if (!this.s3) {
+    const expiresInSeconds = this.config.value.supabaseStorageDownloadTtlSeconds;
+    if (!this.supabase) {
       return {
-        url: `https://s3.mock.invalid/download/${encodeURIComponent(key)}?expires_in=${expiresInSeconds}`,
+        url: `https://storage.mock.invalid/download/${encodeURIComponent(key)}?expires_in=${expiresInSeconds}`,
         expiresInSeconds,
         simulated: true,
       };
     }
     try {
-      const url = await getSignedUrl(
-        this.s3,
-        new GetObjectCommand({ Bucket: this.config.value.awsS3PrivateBucket, Key: key }),
-        { expiresIn: expiresInSeconds },
-      );
-      return { url, expiresInSeconds, simulated: false };
-    } catch {
+      const { data, error } = await this.storageBucket().createSignedUrl(key, expiresInSeconds);
+      if (error || !data) throw error ?? new Error('Supabase no devolvió una URL de descarga.');
+      return { url: data.signedUrl, expiresInSeconds, simulated: false };
+    } catch (error) {
+      this.logger.error(`No fue posible generar una URL de descarga firmada: ${this.errorMessage(error)}`);
       throw new ServiceUnavailableException({
         code: 'STORAGE_SIGNING_UNAVAILABLE',
         message: 'El almacenamiento de archivos no está disponible temporalmente.',
@@ -96,22 +89,25 @@ export class ObjectStorageService {
   }
 
   async headObject(key: string): Promise<StoredObjectMetadata> {
-    if (!this.s3) return {};
+    if (!this.supabase) return {};
     try {
-      const result = await this.s3.send(new HeadObjectCommand({
-        Bucket: this.config.value.awsS3PrivateBucket,
-        Key: key,
-      }));
-      return { contentLength: result.ContentLength, contentType: result.ContentType };
+      const { data, error } = await this.storageBucket().info(key);
+      if (error || !data) throw error ?? new Error('Supabase no devolvió metadata.');
+      return { contentLength: data.size, contentType: data.contentType };
     } catch (error) {
-      const statusCode = typeof error === 'object' && error !== null && '$metadata' in error
-        ? (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+      const status = typeof error === 'object' && error !== null && 'status' in error
+        ? (error as { status?: number }).status
         : undefined;
-      if (statusCode === 404) throw new ConflictException({
-        code: 'STORAGE_OBJECT_NOT_FOUND',
-        message: 'Todavía no se encuentra el archivo en el almacenamiento. Completa la subida y vuelve a confirmar.',
-        details: {},
-      });
+      const statusCode = typeof error === 'object' && error !== null && 'statusCode' in error
+        ? (error as { statusCode?: string }).statusCode
+        : undefined;
+      if (status === 404 || statusCode === '404' || statusCode === 'NoSuchKey') {
+        throw new ConflictException({
+          code: 'STORAGE_OBJECT_NOT_FOUND',
+          message: 'Todavía no se encuentra el archivo en el almacenamiento. Completa la subida y vuelve a confirmar.',
+          details: {},
+        });
+      }
       throw new ServiceUnavailableException({
         code: 'STORAGE_OBJECT_NOT_VERIFIED',
         message: 'No fue posible verificar el archivo cargado. Confirma nuevamente cuando haya conexión.',
@@ -121,17 +117,16 @@ export class ObjectStorageService {
   }
 
   async getObjectPrefix(key: string, maxBytes = 32): Promise<Buffer | null> {
-    if (!this.s3) return null;
+    if (!this.supabase) return null;
     try {
-      const result = await this.s3.send(new GetObjectCommand({
-        Bucket: this.config.value.awsS3PrivateBucket,
-        Key: key,
-        Range: `bytes=0-${maxBytes - 1}`,
-      }));
-      if (!result.Body) throw new Error('S3 no devolvió contenido.');
-      const bytes = await result.Body.transformToByteArray();
-      return Buffer.from(bytes).subarray(0, maxBytes);
-    } catch {
+      const signed = await this.createDownloadUrl(key);
+      const response = await fetch(signed.url, {
+        headers: { Range: `bytes=0-${maxBytes - 1}` },
+      });
+      if (!response.ok) throw new Error(`Supabase devolvió HTTP ${response.status}.`);
+      return Buffer.from(await response.arrayBuffer()).subarray(0, maxBytes);
+    } catch (error) {
+      this.logger.error(`No fue posible inspeccionar el archivo: ${this.errorMessage(error)}`);
       throw new ServiceUnavailableException({
         code: 'DOCUMENT_FILE_INSPECTION_FAILED',
         message: 'No fue posible verificar el contenido real del archivo. Intenta confirmar la subida nuevamente.',
@@ -141,16 +136,25 @@ export class ObjectStorageService {
   }
 
   async deleteObject(key: string): Promise<void> {
-    if (!this.s3) return;
+    if (!this.supabase) return;
     try {
-      await this.s3.send(new DeleteObjectCommand({
-        Bucket: this.config.value.awsS3PrivateBucket,
-        Key: key,
+      const { error } = await this.storageBucket().remove([key]);
+      if (error) throw error;
+    } catch (error) {
+      this.logger.warn(JSON.stringify({
+        event: 'storage_cleanup_failed_not_queued',
+        reason: this.errorMessage(error),
       }));
-    } catch {
-      // No se lanza para no revertir una escritura ya confirmada en PostgreSQL.
-      // La limpieza durable se implementará con el reconciliador/outbox registrado en F-051.
-      this.logger.warn(JSON.stringify({ event: 'storage_cleanup_failed_not_queued' }));
     }
+  }
+
+  private storageBucket() {
+    const bucket = this.config.value.supabaseStorageBucket;
+    if (!this.supabase || !bucket) throw new Error('Supabase Storage no está inicializado.');
+    return this.supabase.storage.from(bucket);
+  }
+
+  private errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : 'Error desconocido';
   }
 }

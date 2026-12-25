@@ -15,10 +15,8 @@ const validEnvironment = (): NodeJS.ProcessEnv => ({
   CORS_ORIGINS: 'http://localhost:3000,http://127.0.0.1:3000',
   RATE_LIMIT_TTL_MS: '60000',
   RATE_LIMIT_MAX_REQUESTS: '120',
-  AWS_REGION: 'us-east-1',
-  AWS_S3_PRIVATE_BUCKET: 'vehicular-test-private',
-  AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS: '300',
-  AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS: '600',
+  STORAGE_MODE: 'mock',
+  SUPABASE_STORAGE_DOWNLOAD_TTL_SECONDS: '600',
   ENCRYPTION_MODE: 'local',
   LOCAL_DATA_KEY_BASE64: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   LOCAL_BLIND_INDEX_KEY_BASE64: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
@@ -29,7 +27,6 @@ const validEnvironment = (): NodeJS.ProcessEnv => ({
   OTP_MAX_FAILED_ATTEMPTS: '5',
   OTP_LOCK_MINUTES: '15',
   CONSENT_POLICY_VERSION: 'privacy-2026-11-v1',
-  S3_CLEANUP_MODE: 'mock',
   JWT_ACCESS_SECRET: 'unit-test-access-secret-000000000000000000000000',
   JWT_REFRESH_SECRET: 'unit-test-refresh-secret-000000000000000000000000',
   JWT_ACCESS_TTL_SECONDS: '900',
@@ -121,10 +118,10 @@ describe('validateEnvironment', () => {
   OTP_MAX_FAILED_ATTEMPTS: '5',
   OTP_LOCK_MINUTES: '15',
   CONSENT_POLICY_VERSION: 'privacy-2026-11-v1',
-  S3_CLEANUP_MODE: 'mock',
+  STORAGE_MODE: 'mock',
     };
 
-    expect(() => validateEnvironment(env)).toThrow(/Producción exige ENCRYPTION_MODE=kms/);
+    expect(() => validateEnvironment(env)).toThrow(/Producción exige ENCRYPTION_MODE=supabase-vault/);
   });
 
   it('impide activar OTP simulado en producción aunque se definan credenciales Twilio', () => {
@@ -134,14 +131,17 @@ describe('validateEnvironment', () => {
       DATABASE_SSL_MODE: 'verify-full',
       REDIS_URL: 'rediss://:secret@redis.example.invalid:6380/0',
       REDIS_TLS_REQUIRED: 'true',
-      ENCRYPTION_MODE: 'kms',
-      AWS_KMS_KEY_ARN: 'arn:aws:kms:us-east-1:111122223333:key/00000000-0000-4000-8000-000000000001',
-      AWS_KMS_BLIND_INDEX_KEY_ARN: 'arn:aws:kms:us-east-1:111122223333:key/00000000-0000-4000-8000-000000000002',
+      ENCRYPTION_MODE: 'supabase-vault',
+      SUPABASE_VAULT_DATA_KEY_NAME: 'vehicular-data-key',
+      SUPABASE_VAULT_BLIND_INDEX_KEY_NAME: 'vehicular-blind-index-key',
       LOCAL_DATA_KEY_BASE64: '',
       LOCAL_BLIND_INDEX_KEY_BASE64: '',
       OTP_MODE: 'mock',
       OTP_MOCK_CODE: '123456',
-      S3_CLEANUP_MODE: 's3',
+      STORAGE_MODE: 'supabase',
+      SUPABASE_URL: 'https://project.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'unit-test-service-role-key-000000000000000000',
+      SUPABASE_STORAGE_BUCKET: 'vehicular-private',
       TWILIO_ACCOUNT_SID: 'AC00000000000000000000000000000000',
       TWILIO_AUTH_TOKEN: 'fake-token',
       TWILIO_VERIFY_SERVICE_SID: 'VA00000000000000000000000000000000',
@@ -171,11 +171,16 @@ describe('FCM environment configuration', () => {
   it('requires Firebase service credentials in production mode', () => {
     const env = { ...validEnvironment(), NODE_ENV: 'production', DATABASE_SSL_MODE: 'verify-full',
       REDIS_URL: 'rediss://:redis-password@localhost:6380/0', REDIS_TLS_REQUIRED: 'true',
-      ENCRYPTION_MODE: 'kms', AWS_KMS_KEY_ARN: 'arn:aws:kms:us-east-1:111122223333:key/00000000-0000-4000-8000-000000000001',
-      AWS_KMS_BLIND_INDEX_KEY_ARN: 'arn:aws:kms:us-east-1:111122223333:key/00000000-0000-4000-8000-000000000002',
+      ENCRYPTION_MODE: 'supabase-vault',
+      SUPABASE_VAULT_DATA_KEY_NAME: 'vehicular-data-key',
+      SUPABASE_VAULT_BLIND_INDEX_KEY_NAME: 'vehicular-blind-index-key',
       LOCAL_DATA_KEY_BASE64: '', LOCAL_BLIND_INDEX_KEY_BASE64: '', OTP_MODE: 'twilio',
       TWILIO_ACCOUNT_SID: 'AC123', TWILIO_AUTH_TOKEN: 'secret', TWILIO_VERIFY_SERVICE_SID: 'VA123',
-      S3_CLEANUP_MODE: 's3', FCM_MODE: 'firebase', FIREBASE_PROJECT_ID: 'vehicular-test' };
+      STORAGE_MODE: 'supabase',
+      SUPABASE_URL: 'https://project.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'unit-test-service-role-key-000000000000000000',
+      SUPABASE_STORAGE_BUCKET: 'vehicular-private',
+      FCM_MODE: 'firebase', FIREBASE_PROJECT_ID: 'vehicular-test' };
     expect(() => validateEnvironment(env)).toThrow(/FIREBASE_SERVICE_ACCOUNT_BASE64/);
   });
 });

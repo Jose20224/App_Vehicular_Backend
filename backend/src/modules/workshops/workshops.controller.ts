@@ -114,7 +114,7 @@ export class WorkshopsController {
   @Roles('workshop_owner')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Crear metadatos de fotografía y obtener URL S3 firmada.' })
+  @ApiOperation({ summary: 'Crear metadatos de fotografía y obtener URL firmada de subida.' })
   photoUploadUrl(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: WorkshopPhotoUploadDto) {
     return this.workshops.createPhotoUpload(user.id, id, dto);
   }
@@ -123,7 +123,7 @@ export class WorkshopsController {
   @Roles('workshop_owner')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Verificar el objeto S3 antes de publicar la fotografía del taller.' })
+  @ApiOperation({ summary: 'Verificar el objeto en almacenamiento antes de publicar la fotografía del taller.' })
   confirmPhoto(@CurrentUser() user: AuthenticatedUser, @Param('photoId') photoId: string) {
     return this.workshops.confirmPhotoUpload(user.id, photoId);
   }

@@ -1,0 +1,143 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Notas de la versión para los testers
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  android-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Leer metadatos de versión
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./frontend/package.json').version")
+          VERSION_CODE=$(grep -oP 'versionCode\s+\K\d+' frontend/android/app/build.gradle)
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "TAG=$TAG VERSION=$VERSION CODE=$VERSION_CODE"
+
+      - name: Instalar dependencias frontend
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Compilar frontend y sincronizar Capacitor Android
+        working-directory: frontend
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_CONSENT_POLICY_VERSION: ${{ vars.VITE_CONSENT_POLICY_VERSION }}
+        run: |
+          if [[ -z "$VITE_API_URL" ]]; then
+            echo "::error::Define la variable de repositorio VITE_API_URL (HTTPS de Render) antes de publicar un APK."
+            exit 1
+          fi
+          npm run build
+          npx cap sync android
+
+      - name: Configurar keystore si existe en Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets de firma no configurados. Se compilará APK debug para pruebas internas."
+          fi
+
+      - name: Compilar APK Android
+        working-directory: frontend/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
+            ./gradlew assembleRelease --no-daemon
+            echo "APK_SRC=frontend/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug --no-daemon
+            echo "APK_SRC=frontend/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          fi
+
+      - name: Preparar artefactos y manifiesto SHA-256
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTES: ${{ inputs.release_notes }}
+        run: |
+          mkdir -p release-assets
+          APK_NAME="Registro-${VERSION}.apk"
+          cp "$APK_SRC" "release-assets/${APK_NAME}"
+          SHA256=$(sha256sum "release-assets/${APK_NAME}" | awk '{print $1}')
+          echo "${SHA256}  ${APK_NAME}" > "release-assets/${APK_NAME}.sha256"
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
+          SHA256="$SHA256" APK_URL="$APK_URL" node -e "
+            const fs = require('fs');
+            fs.writeFileSync('release-assets/latest-android.json', JSON.stringify({
+              platform: 'android',
+              channel: 'stable',
+              version: process.env.VERSION,
+              version_code: Number(process.env.VERSION_CODE),
+              signed: process.env.SIGNED === 'true',
+              apk_url: process.env.APK_URL,
+              apk_sha256: process.env.SHA256,
+              release_notes: process.env.NOTES || 'Nueva versión de prueba disponible.',
+              published_at: new Date().toISOString()
+            }, null, 2));
+          "
+          cat release-assets/latest-android.json
+
+      - name: Publicar en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Registro S.A. ${{ steps.meta.outputs.version }}
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            release-assets/*.apk
+            release-assets/*.sha256
+            release-assets/latest-android.json

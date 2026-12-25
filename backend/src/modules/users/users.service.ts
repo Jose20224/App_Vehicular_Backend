@@ -306,8 +306,8 @@ export class UsersService {
 
     if (user.status !== 'deletion_pending') {
       const pendingAt = new Date();
-      // Bloquea nuevas sesiones y detiene notificaciones antes de llamar a S3.
-      // SyncDevice se revoca al finalizar para permitir reintentar DELETE /me si S3 falla.
+      // Bloquea nuevas sesiones y detiene notificaciones antes de limpiar almacenamiento.
+      // SyncDevice se revoca al finalizar para permitir reintentar DELETE /me si el almacenamiento falla.
       await this.prisma.$transaction(async (tx) => {
         await tx.reminder.updateMany({ where: { userId, status: { in: ['scheduled', 'processing'] }, deletedAt: null }, data: { status: 'cancelled', cancelledAt: pendingAt } });
         await tx.notificationPreference.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: pendingAt } });
@@ -338,7 +338,7 @@ export class UsersService {
       });
     }
 
-    // Primero se limpian los prefijos privados de la cuenta. Si S3 falla, se conserva
+    // Primero se limpian los prefijos privados de la cuenta. Si el almacenamiento falla, se conserva
     // deletion_pending y el usuario puede repetir DELETE /me sin reactivar la cuenta.
     const filesCleanup = await this.storageCleanup.deleteUserObjects(userId);
     const now = new Date();

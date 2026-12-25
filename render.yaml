@@ -41,22 +41,22 @@ services:
         value: 60000
       - key: RATE_LIMIT_MAX_REQUESTS
         value: 120
-      - key: AWS_REGION
-        value: us-east-1
-      - key: AWS_S3_PRIVATE_BUCKET
-        value: vehicular-render-test
-      - key: AWS_S3_PRESIGN_UPLOAD_TTL_SECONDS
-        value: 300
-      - key: AWS_S3_PRESIGN_DOWNLOAD_TTL_SECONDS
+      - key: STORAGE_MODE
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        sync: false
+      - key: SUPABASE_STORAGE_DOWNLOAD_TTL_SECONDS
         value: 600
-      - key: S3_CLEANUP_MODE
-        value: mock
       - key: ENCRYPTION_MODE
-        value: local
-      - key: LOCAL_DATA_KEY_BASE64
-        value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-      - key: LOCAL_BLIND_INDEX_KEY_BASE64
-        value: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+        value: supabase-vault
+      - key: SUPABASE_VAULT_DATA_KEY_NAME
+        sync: false
+      - key: SUPABASE_VAULT_BLIND_INDEX_KEY_NAME
+        sync: false
       - key: OTP_MODE
         value: mock
       - key: OTP_MOCK_CODE
@@ -85,6 +85,20 @@ services:
         value: 2592000
       - key: LOG_LEVEL
         value: info
+      - key: APP_ANDROID_LATEST_VERSION
+        sync: false
+      - key: APP_ANDROID_LATEST_VERSION_CODE
+        sync: false
+      - key: APP_ANDROID_MIN_VERSION_CODE
+        value: "1"
+      - key: APP_ANDROID_APK_URL
+        sync: false
+      - key: APP_ANDROID_APK_SHA256
+        sync: false
+      - key: APP_ANDROID_RELEASE_NOTES
+        sync: false
+      - key: APP_ANDROID_FORCE_UPDATE
+        value: "false"
 
   - type: keyvalue
     name: vehicular-redis-test

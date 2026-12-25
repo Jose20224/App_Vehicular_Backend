@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { v7 } from 'uuid';
 import { api, deviceId } from '../api';
+import { AppUpdatePrompt } from '../components/AppUpdatePrompt';
+import { getInstalledAppInfo } from '../updater';
 import { useSession } from '../session';
 import { locate } from '../location';
 import type { AppNotification, Collection, Contact, Preferences, Profile } from '../models';
@@ -42,6 +44,16 @@ export default function SettingsPages({
 function Settings() {
   const { user, logout } = useSession();
   const action = useAction();
+  const [appVersion, setAppVersion] = useState('…');
+  const [manualCheck, setManualCheck] = useState(0);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  useEffect(() => {
+    void getInstalledAppInfo().then((info) => {
+      setAppVersion(
+        info.versionCode > 0 ? `${info.versionName} (${info.versionCode})` : info.versionName,
+      );
+    });
+  }, []);
   return (
     <Page title="Mi cuenta" back={false}>
       <section className="profile-card">
@@ -88,7 +100,26 @@ function Settings() {
       >
         Cerrar sesión y borrar datos de la sesión
       </button>
-      <p className="fine center">Registro S.A. · Versión 0.1.0</p>
+      {updateMessage && (
+        <p role="status" className="notice">
+          {updateMessage}
+        </p>
+      )}
+      <button
+        className="button secondary full"
+        onClick={() => {
+          setUpdateMessage(null);
+          setManualCheck((count) => count + 1);
+        }}
+      >
+        Buscar actualizaciones
+      </button>
+      <p className="fine center">Registro S.A. · Versión {appVersion}</p>
+      <AppUpdatePrompt
+        autoCheck={false}
+        manualCheckTrigger={manualCheck}
+        onManualResult={(msg) => setUpdateMessage(msg)}
+      />
     </Page>
   );
 }
