@@ -58,13 +58,50 @@ export class HttpExceptionFilter implements ExceptionFilter {
         scope.setTag('http.status_code', String(status));
         Sentry.captureException(exception);
       });
-      this.logger.error(JSON.stringify({
-        event: 'http_exception',
-        request_id: requestId,
-        status_code: status,
-        path: safeRequestPath(request),
-        method: request.method,
-      }));
+      const err = exception as {
+  code?: unknown;
+  constraint?: unknown;
+  meta?: {
+    modelName?: unknown;
+    target?: unknown;
+    constraint?: unknown;
+  };
+  cause?: {
+    code?: unknown;
+    constraint?: unknown;
+  };
+};
+
+const safeValue = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+
+  return /^[a-zA-Z0-9_.:-]{1,100}$/.test(value)
+    ? value
+    : undefined;
+};
+
+this.logger.error(
+  JSON.stringify({
+    event: 'http_exception',
+    request_id: requestId,
+    status_code: status,
+    path: safeRequestPath(request),
+    method: request.method,
+    exception_type:
+      exception instanceof Error ? exception.name : typeof exception,
+    error_code:
+      safeValue(err.code) ?? safeValue(err.cause?.code),
+    constraint:
+      safeValue(err.constraint) ??
+      safeValue(err.meta?.constraint) ??
+      safeValue(err.cause?.constraint),
+    model: safeValue(err.meta?.modelName),
+    target: Array.isArray(err.meta?.target)
+      ? err.meta.target.map(safeValue).filter(Boolean)
+      : safeValue(err.meta?.target),
+  }),
+  exception instanceof Error ? exception.stack : undefined,
+);
     }
 
     response.status(status).json(payload);
