@@ -7,6 +7,57 @@ import { CatalogsService, type EmergencyNumberInput } from '../catalogs/catalogs
 export class B11BackofficeService {
   constructor(private readonly prisma: PrismaService, private readonly catalogs: CatalogsService) {}
 
+  async grantBusinessRole(
+    adminId: string,
+    userId: string,
+    role: 'workshop_owner' | 'provider_owner',
+  ): Promise<Record<string, unknown>> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, status: 'active', deletedAt: null },
+      select: { id: true, displayName: true, role: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException({
+        code: 'ACTIVE_USER_NOT_FOUND',
+        message: 'No se encontró una cuenta activa para asignarle el acceso de negocio.',
+        details: {},
+      });
+    }
+
+    if (user.role === 'admin') {
+      throw new ConflictException({
+        code: 'ADMIN_ROLE_CANNOT_BE_CHANGED_HERE',
+        message: 'El rol de administración no puede modificarse desde este procedimiento.',
+        details: {},
+      });
+    }
+
+    if (user.role !== 'user' && user.role !== role) {
+      throw new ConflictException({
+        code: 'BUSINESS_ROLE_CONFLICT',
+        message: 'La cuenta ya tiene otro tipo de propietario. No se cambiará automáticamente.',
+        details: { current_role: user.role },
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { role },
+      select: { id: true, displayName: true, role: true, updatedAt: true },
+    });
+
+    return {
+      user_id: updated.id,
+      display_name: updated.displayName,
+      previous_role: user.role,
+      role: updated.role,
+      updated_at: updated.updatedAt.toISOString(),
+      updated_by: adminId,
+      payment_required: false,
+    };
+  }
+
   async claim(userId: string, kind: 'workshop' | 'provider', businessId: string, evidence?: string): Promise<Record<string, unknown>> {
     return this.prisma.$transaction(async (tx) => {
       const table = kind === 'workshop' ? 'workshops' : 'assistance_providers';
