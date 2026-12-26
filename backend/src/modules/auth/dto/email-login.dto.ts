@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, ValidateNested } from 'class-validator';
+import { IsBoolean, IsDefined, IsEmail, IsIn, IsOptional, IsString, Length, Matches, ValidateNested } from 'class-validator';
 
 class ConsentAcceptanceDto {
   @ApiProperty({ example: 'privacy-2026-11-v1' })
@@ -45,11 +45,11 @@ export class RegisterEmailDto {
   @Length(1, 40)
   app_version?: string;
 
-  @ApiPropertyOptional({ type: ConsentAcceptanceDto })
-  @IsOptional()
+  @ApiProperty({ type: ConsentAcceptanceDto })
+  @IsDefined({ message: 'Debes aceptar la política de privacidad para crear una cuenta.' })
   @ValidateNested()
   @Type(() => ConsentAcceptanceDto)
-  consent?: ConsentAcceptanceDto;
+  consent!: ConsentAcceptanceDto;
 }
 
 export class LoginEmailDto {
