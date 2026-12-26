@@ -6,7 +6,6 @@ import { api, deviceId } from '../api';
 import { AppUpdatePrompt } from '../components/AppUpdatePrompt';
 import { getInstalledAppInfo } from '../updater';
 import { useSession } from '../session';
-import { locate } from '../location';
 import type { AppNotification, Collection, Contact, Preferences, Profile } from '../models';
 import {
   Confirm,
@@ -564,29 +563,8 @@ function Sync() {
   );
 }
 function Permissions() {
-  const action = useAction();
-  const [location, setLocation] = useState(false);
   return (
     <Page title="Permisos de la aplicación">
-      <Row
-        icon="location"
-        title="Ubicación"
-        subtitle="Para talleres cercanos y solicitudes de auxilio"
-      />
-      <ErrorNotice error={action.error} />
-      {location && <p className="notice success">La ubicación está disponible.</p>}
-      <button
-        className="button full"
-        disabled={action.pending}
-        onClick={() =>
-          void action.run(async () => {
-            await locate();
-            setLocation(true);
-          })
-        }
-      >
-        Comprobar permiso de ubicación
-      </button>
       <section className="card">
         <h2>Documentos</h2>
         <p>
