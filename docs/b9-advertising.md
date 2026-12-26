@@ -1,3 +1,5 @@
+> **Estado actual:** fase comercial diferida. Las campañas patrocinadas, planes y anuncios están deshabilitados durante el MVP gratuito. El código y la migración se conservan para una decisión comercial futura. Configuración: `MONETIZATION_ENABLED=false` (valor predeterminado). No se cobra por crear o mantener una ficha estándar ni por aparecer en el directorio orgánico.
+
 # Fase B9: publicidad y planes
 
 ## Alcance implementado
