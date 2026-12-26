@@ -13,9 +13,6 @@ interface AdminRequest {
 }
 
 const TABLES: Record<string, string> = {
-  workshop: 'workshops', provider: 'assistance_providers', review: 'reviews', review_report: 'review_reports',
-  emergency_number: 'emergency_numbers', ad_payment: 'ad_payments', ad_plan: 'ad_plans', ad_slot: 'ad_slots',
-  business_claim: 'business_claims', user: 'users',
   'vehicle-brands': 'vehicle_brands', 'vehicle-models': 'vehicle_models', insurers: 'insurers',
   'service-types': 'service_types', specialties: 'specialties', departments: 'departments', municipalities: 'municipalities',
 };
@@ -71,7 +68,6 @@ export class AdminAuditInterceptor implements NestInterceptor {
       [/\/admin\/emergency-numbers\/([^/]+)$/, 'emergency_number', 'id'],
       [/\/ads\/admin\/payments\/([^/]+)\/(?:approve|reject)$/, 'ad_payment', 'id'],
       [/\/admin\/business-claims\/([^/]+)$/, 'business_claim', 'id'],
-      [/\\/admin\\/users\\/([^/]+)\\/business-role$/, 'user', 'id'],
     ];
     for (const [pattern, type, param] of matches) {
       const match = path.match(pattern);
