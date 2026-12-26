@@ -78,7 +78,7 @@ Las cuatro rutas requieren una sesión válida. `device_id` debe corresponder al
 
 `POST /sync/push` acepta únicamente estas entidades:
 
-- `profile`: actualización de los campos expresamente editables del titular.
+- `profile`: actualización de `display_name` únicamente. El email de acceso es de solo lectura hasta que exista un flujo de verificación de la nueva dirección.
 - `vehicle`: alta, actualización y borrado lógico de vehículos propios.
 - `vehicle_document`: metadatos de documentos propios.
 - `insurance_policy`: pólizas propias.
