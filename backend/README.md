@@ -4,6 +4,21 @@
 
 Backend de la aplicación móvil gratuita de gestión vehicular y asistencia en carretera para Nicaragua.
 
+## Etapa gratuita actual
+
+La aplicación, el registro de conductores, el directorio orgánico y la creación de fichas estándar de taller/proveedor no requieren pago. La verificación administrativa de negocios es un control de calidad, no una suscripción. Las ofertas de servicio contienen rangos estimados; el pago del trabajo se acuerda directamente entre el conductor y el negocio, fuera de la aplicación.
+
+La variable opcional `MONETIZATION_ENABLED` tiene valor predeterminado `false`. Mientras esté deshabilitada:
+- todas las rutas `/ads/*` responden `503 MONETIZATION_DISABLED`;
+- no se programan tareas diarias de campañas ni recordatorios de pagos B2B;
+- los talleres aparecen en el directorio con orden orgánico;
+- el inicio de la app no consulta espacios patrocinados.
+
+B9/B10 y sus migraciones se conservan para una fase comercial futura. No borrar ni revertir esas tablas para desactivar la monetización. Consulta [docs/free-stage-policy.md](../docs/free-stage-policy.md).
+
+El teléfono personal no es obligatorio para autenticación por correo o Google. Un teléfono de contacto de un proveedor de asistencia es un dato comercial separado y puede seguir siendo necesario para que el conductor pueda contactar al proveedor.
+
+
 ## Dependencias y auditoría
 
 Se mantiene Prisma 7. `package.json` aplica un override limitado a `@prisma/config` para instalar `effect@3.22.1`, que corrige [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw). El lockfile conserva esa resolución para `npm ci`. Revisar y retirar el override cuando Prisma incluya una versión corregida directamente. El check `npm audit --audit-level=high` permanece activo; los avisos moderados de otras herramientas requieren una revisión separada antes de actualizar versiones mayores.

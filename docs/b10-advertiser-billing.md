@@ -1,3 +1,5 @@
+> **Estado actual:** facturación B2B deshabilitada durante el MVP gratuito. No se deben crear órdenes de pago, recibir comprobantes ni emitir facturas de campañas en esta etapa. El esquema y el servicio se conservan sin borrar datos ni revertir migraciones; las rutas `/ads/*` quedan protegidas por `MONETIZATION_ENABLED=false`.
+
 # FASE B10: Cobro B2B y facturación a anunciantes
 
 El cobro inicial se procesa por transferencia bancaria manual. Los pagos se conservan en USD; el equivalente en NIO se guarda como referencia informativa. La numeración de factura es correlativa y el formato fiscal permanece marcado como pendiente de confirmar con la normativa de la DGI.

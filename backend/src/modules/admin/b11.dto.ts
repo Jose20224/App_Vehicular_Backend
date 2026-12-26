@@ -18,3 +18,13 @@ export class CatalogActiveDto {
   @ApiProperty() @IsUUID() item_id!: string;
   @ApiProperty() @IsIn(['true', 'false']) is_active!: 'true' | 'false';
 }
+
+/**
+ * Business access is granted by an administrator after reviewing the request.
+ * This endpoint cannot assign the admin role.
+ */
+export class GrantBusinessRoleDto {
+  @ApiProperty({ enum: ['workshop_owner', 'provider_owner'] })
+  @IsIn(['workshop_owner', 'provider_owner'])
+  role!: 'workshop_owner' | 'provider_owner';
+}

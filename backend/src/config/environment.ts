@@ -21,6 +21,7 @@ export interface AppEnvironment {
   redisUrl: string;
   redisTlsRequired: boolean;
   corsOrigins: string[];
+  monetizationEnabled: boolean;
   rateLimitTtlMs: number;
   rateLimitMaxRequests: number;
   storageMode: StorageMode;
@@ -381,6 +382,13 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   }
   const appAndroidForceUpdate = appAndroidForceUpdateRaw === 'true';
 
+  // La monetización permanece deshabilitada hasta que se apruebe esa etapa del producto.
+  const monetizationEnabledRaw = normalizedSource.MONETIZATION_ENABLED?.trim().toLowerCase();
+  if (monetizationEnabledRaw && !['true', 'false'].includes(monetizationEnabledRaw)) {
+    errors.push('MONETIZATION_ENABLED solo acepta true o false.');
+  }
+  const monetizationEnabled = monetizationEnabledRaw === 'true';
+
   if (errors.length > 0) {
     throw new Error(`Configuración inválida. La aplicación no puede iniciar:\n- ${[...new Set(errors)].join('\n- ')}`);
   }
@@ -399,6 +407,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     redisUrl,
     redisTlsRequired,
     corsOrigins,
+    monetizationEnabled,
     rateLimitTtlMs,
     rateLimitMaxRequests,
     storageMode: storageMode as StorageMode,

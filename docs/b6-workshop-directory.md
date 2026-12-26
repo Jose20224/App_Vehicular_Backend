@@ -6,7 +6,7 @@
 
 ## 1. Alcance
 
-B6 incorpora las fichas de taller, especialidades, fotografías, ofertas de servicio, búsqueda geoespacial y eventos de contacto. No incorpora administración offline B2B: por D-061 los talleres/proveedores no forman parte de la réplica del conductor B5S. La búsqueda pública devuelve hasta 50 resultados para que Flutter conserve el último resultado con `cache_ttl_seconds` y `fetched_at` según el contrato offline.
+B6 incorpora gratuitamente las fichas estándar de taller, especialidades, fotografías, ofertas de servicio, búsqueda geoespacial y eventos de contacto. No se exige plan, suscripción ni pago para crear o mantener una ficha o aparecer en el directorio orgánico. No incorpora administración offline B2B: por D-061 los talleres/proveedores no forman parte de la réplica del conductor B5S. La búsqueda pública devuelve hasta 50 resultados para que Flutter conserve el último resultado con `cache_ttl_seconds` y `fetched_at` según el contrato offline.
 
 `AssistanceProvider` se crea en esta migración como ancla relacional mínima (identidad, propietario, tipo de servicio, ubicación base y estado). Es necesaria para que `ServiceOffering` tenga una FK real y se pueda imponer `workshop XOR assistance_provider` desde PostgreSQL. Su perfil completo y endpoints propios quedan para la fase de proveedores.
 
@@ -71,7 +71,7 @@ Base path: `/api/v1`. Las rutas marcadas como públicas no requieren JWT; aplica
 
 Parámetros opcionales: `lat`, `lng`, `radius_meters` (100–50 000; default 5 000), `specialty_id`, `municipality_id`, `q`, `open_now` y `limit` (1–50; default 20). `lat` y `lng` deben llegar juntos.
 
-Cuando hay coordenadas, la consulta filtra con `ST_DWithin(workshops.location, point, radius_meters)`, usa el índice GiST y calcula distancia con `ST_Distance`. La ordenación queda: `sponsored DESC`, distancia ascendente, calificación descendente, cantidad de calificaciones descendente e ID para estabilidad. Sin coordenadas, distancia es nula y se ordena por calificación. Texto consulta nombre, descripción, dirección y referencia local mediante `search_document` (TSVECTOR generado + GIN); especialidad usa `EXISTS` sobre asociaciones activas. Cada resultado incluye `weekly_schedule` para que Flutter pueda recalcular el horario localmente cuando la copia offline envejezca; `is_open_now` corresponde a `open_now_calculated_at` y `fetched_at`.
+Cuando hay coordenadas, la consulta filtra con `ST_DWithin(workshops.location, point, radius_meters)`, usa el índice GiST y calcula distancia con `ST_Distance`. La ordenación gratuita queda: distancia ascendente, calificación descendente, cantidad de calificaciones descendente e ID para estabilidad. La prioridad patrocinada queda reservada para una futura etapa comercial. Sin coordenadas, distancia es nula y se ordena por calificación. Texto consulta nombre, descripción, dirección y referencia local mediante `search_document` (TSVECTOR generado + GIN); especialidad usa `EXISTS` sobre asociaciones activas. Cada resultado incluye `weekly_schedule` para que Flutter pueda recalcular el horario localmente cuando la copia offline envejezca; `is_open_now` corresponde a `open_now_calculated_at` y `fetched_at`.
 
 El resultado incluye `fetched_at`, `cache_ttl_seconds: 604800`, `max_cache_records: 50` y `timezone: America/Managua`. Redis usa un caché efímero de 60 segundos con clave versionada; invalidar el directorio incrementa `directory:workshops:version` en O(1), sin ejecutar `KEYS`.
 
@@ -79,7 +79,7 @@ El resultado de búsqueda no devuelve el teléfono descifrado. Devuelve `contact
 
 ### Patrocinados y B9
 
-B6 consulta las campañas activas con pago confirmado en los espacios `sponsored_result` y `premium_profile`. Los patrocinados se anteponen y el orden relativo orgánico se conserva. Cada resultado indica `sponsored`, `patrocinado`, `sponsored_campaign_id` y `expires_at`. El servidor de anuncios y sus estados se describen en [docs/b9-advertising.md](b9-advertising.md).
+Durante la etapa gratuita, `MONETIZATION_ENABLED=false` impide que las campañas pagadas participen en la búsqueda: todas las fichas se muestran con orden orgánico. En una futura etapa comercial, si la bandera se habilita expresamente, B9 podrá consultar campañas activas con pago confirmado en los espacios `sponsored_result` y `premium_profile`. Cada resultado indica `sponsored`, `patrocinado`, `sponsored_campaign_id` y `expires_at`. El servidor de anuncios y sus estados se describen en [docs/b9-advertising.md](b9-advertising.md).
 
 ## 5. Precios
 

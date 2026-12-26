@@ -21,7 +21,7 @@ Este documento organiza las rutas por pantalla. `GET /docs-json` es la fuente Op
 | Perfil y verificación | Taller: `GET /workshops/mine`, `GET/PATCH /workshops/mine/:id`, `POST /workshops/:id/submit-verification`; proveedor: `GET /assistance-providers/mine`, `GET/PATCH /assistance-providers/mine/:id`, `POST /assistance-providers/:id/submit-verification` |
 | Contenido de taller | `PUT /workshops/:id/specialties`, `POST /workshops/:id/photos/upload-url`, `POST /workshops/photos/:photoId/confirm`, `POST /service-offerings`, `PATCH/DELETE /service-offerings/:id` |
 | Estadísticas/respuestas | `GET /workshops/mine/:id/metrics`, `GET /assistance-providers/mine/:id/metrics`, `POST /workshops/:workshopId/reviews/:reviewId/reply` |
-| Publicidad y pago manual | `GET /ads/plans`, `POST /ads/campaigns`, `POST /ads/campaigns/:id/submit`, `POST /ads/campaigns/:id/payment-orders`, `POST /ads/payments/:id/proof-upload-url`, `POST /ads/payments/:id/proofs/:proofId/complete`, `GET /ads/payments/mine`, `GET /ads/campaigns/:id/report` |
+| Publicidad y pago manual | **Deshabilitados en la etapa gratuita** (`MONETIZATION_ENABLED=false`). No mostrar planes, campañas, pagos ni facturas. Se restaurará en la fase comercial. |
 | Reclamar precargado | `POST /business-claims/workshops` o `/business-claims/providers` con `{ "business_id": "uuid", "evidence": "..." }` |
 
 ## Backoffice
@@ -29,6 +29,7 @@ Este documento organiza las rutas por pantalla. `GET /docs-json` es la fuente Op
 | Pantalla | Rutas principales |
 |---|---|
 | Dashboard | `GET /admin/dashboard` |
+| Acceso de negocio | `PATCH /admin/users/:id/business-role` permite al admin asignar gratuitamente `workshop_owner` o `provider_owner`; el usuario debe renovar su sesión. La ficha requiere después verificación administrativa para publicarse. |
 | Cola de negocios | `GET /workshops/:id/...`, `PATCH /workshops/:id/status`, `PATCH /admin/assistance-providers/:id/status` |
 | Reclamaciones | `GET /admin/business-claims`, `PATCH /admin/business-claims/:id` con `decision=approve|reject` y motivo para rechazo |
 | Reseñas | `GET /admin/reviews/moderation-queue`, `PATCH /admin/reviews/:reviewId/moderation`, `GET /admin/reviews/reports`, `PATCH /admin/reviews/reports/:reportId` |

@@ -1,14 +1,16 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AdsService } from './ads.service';
+import { MonetizationEnabledGuard } from './monetization-enabled.guard';
 import { AdvertiserBillingService } from './advertiser-billing.service';
 import { CreateAdCampaignDto, RecordAdMetricDto, ServeAdsQueryDto, UpsertAdPlanDto, UpsertAdSlotDto } from './dto/ads.dto';
 import { CompletePaymentProofDto, CreateProofUploadDto, PaymentListQueryDto, RejectPaymentDto } from './dto/payments.dto';
 
 @ApiTags('Publicidad')
+@UseGuards(MonetizationEnabledGuard)
 @Controller('ads')
 export class AdsController {
   constructor(private readonly ads: AdsService, private readonly billing: AdvertiserBillingService) {}
