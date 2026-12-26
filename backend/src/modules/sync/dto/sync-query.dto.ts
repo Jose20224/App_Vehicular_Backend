@@ -5,7 +5,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 export const SYNC_CHANNELS = [
   'all', 'profile', 'vehicles', 'documents', 'policies',
-  'notification_preferences', 'emergency_contacts', 'assistance_requests', 'reminders',
+  'notification_preferences', 'emergency_contacts', 'reminders',
 ] as const;
 export type SyncChannel = typeof SYNC_CHANNELS[number];
 
