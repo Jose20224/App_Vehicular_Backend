@@ -15,7 +15,7 @@ interface AdminRequest {
 const TABLES: Record<string, string> = {
   workshop: 'workshops', provider: 'assistance_providers', review: 'reviews', review_report: 'review_reports',
   emergency_number: 'emergency_numbers', ad_payment: 'ad_payments', ad_plan: 'ad_plans', ad_slot: 'ad_slots',
-  business_claim: 'business_claims',
+  business_claim: 'business_claims', user: 'users',
   'vehicle-brands': 'vehicle_brands', 'vehicle-models': 'vehicle_models', insurers: 'insurers',
   'service-types': 'service_types', specialties: 'specialties', departments: 'departments', municipalities: 'municipalities',
 };
