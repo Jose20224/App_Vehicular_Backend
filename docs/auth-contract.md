@@ -8,9 +8,9 @@ Este contrato describe los endpoints implementados en B1. Todas las respuestas y
 
 ## 1. Reglas generales
 
-- El teléfono se recibe normalizado en formato E.164 de Nicaragua: `+505` seguido de exactamente ocho dígitos.
+- El teléfono se recibe normalizado en formato E.164 de Nicaragua (`+505` y ocho dígitos) únicamente cuando el usuario elige acceso OTP o cuando se incorpore como dato de contacto opcional. El registro/login por correo no requiere teléfono.
 - OTP se entrega por SMS o WhatsApp mediante Twilio Verify en producción. El proveedor simulado solo funciona en `development` y `test`; la configuración rechaza `OTP_MODE=mock` en `production`.
-- La versión de consentimiento requerida es la configurada en `CONSENT_POLICY_VERSION`. Para crear una cuenta se exige `accepted: true` y coincidencia exacta de versión antes de invocar la verificación OTP y antes de crear la identidad.
+- La versión de consentimiento requerida es la configurada en `CONSENT_POLICY_VERSION`. Toda alta nueva, por correo o por OTP, exige `accepted: true` y coincidencia exacta de versión en el servidor antes de crear la identidad.
 - La aplicación genera un UUID v7 por instalación como `device_id` antes de verificar OTP. El servidor lo valida y crea el registro `SyncDevice` dentro de la misma transacción que registra la cuenta/sesión.
 - El mismo `device_id` no puede pertenecer a dos cuentas. Para cambiar de cuenta en una misma instalación se debe generar un nuevo `device_id`.
 - Access y refresh JWT usan HS256, secretos distintos, `issuer=vehicular-api` y `audience=vehicular-mobile`. El access token vive 900 segundos por defecto; el refresh dura 30 días por defecto.
@@ -113,6 +113,47 @@ Response:
 
 Errores principales: `CONSENT_REQUIRED` (403), `CONSENT_VERSION_MISMATCH` (403), `OTP_EXPIRED` (401), `OTP_INVALID` (401, incluye `attempts_remaining`), `OTP_TEMPORARILY_BLOCKED` (429), `DEVICE_ID_IN_USE` (409), `ACCOUNT_DELETION_PENDING` (409), `ACCOUNT_SUSPENDED` (403), `PHONE_ALREADY_REGISTERED` (409).
 
+### Acceso por correo electrónico y contraseña
+
+`POST /api/v1/auth/email/register` — público, `201 Created`.
+
+Crea una cuenta de conductor sin requerir teléfono. Request:
+
+```json
+{
+  "email": "usuario@ejemplo.com",
+  "password": "MiClaveSegura123!",
+  "display_name": "Nombre visible",
+  "device_id": "018bcfe5-6800-7abc-8def-0123456789ab",
+  "platform": "android",
+  "app_version": "0.1.2",
+  "consent": {
+    "policy_version": "privacy-local-v1",
+    "accepted": true
+  }
+}
+```
+
+`consent` es obligatorio. `policy_version` debe coincidir exactamente con `CONSENT_POLICY_VERSION` del backend; en el móvil se configura mediante `VITE_CONSENT_POLICY_VERSION`. Si falta o no coincide, el servidor responde `403 CONSENT_REQUIRED` o `403 CONSENT_VERSION_MISMATCH`.
+
+`POST /api/v1/auth/email/login` — público, `200 OK`. Request:
+
+```json
+{
+  "email": "usuario@ejemplo.com",
+  "password": "MiClaveSegura123!",
+  "device_id": "018bcfe5-6800-7abc-8def-0123456789ab",
+  "platform": "android",
+  "app_version": "0.1.2"
+}
+```
+
+Ambas rutas crean/actualizan el dispositivo y emiten el mismo par de tokens. No requieren `phone` ni OTP.
+
+**Bloqueo antes de piloto externo:** el código actual marca `email_verified_at` durante el registro sin enviar un desafío al buzón. El login email/password funciona, pero la propiedad del correo no está comprobada. No usar esa marca como prueba de titularidad, recuperación o seguridad; implementar confirmación real por email antes de invitar usuarios externos.
+
+El acceso con Google está deshabilitado hasta validar un ID token real en el servidor. No se debe volver a aceptar un `google_id` fabricado por el cliente.
+
 ## 4. Rotar refresh token
 
 `POST /api/v1/auth/refresh` — público respecto a access JWT, pero requiere un refresh JWT válido en el cuerpo; `200 OK`.
@@ -151,9 +192,9 @@ Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `
 
 ### `PATCH /api/v1/me`
 
-Permite `display_name` y/o `email`. No permite cambiar teléfono, rol, estado ni IDs. Un body sin campos editables devuelve `400 EMPTY_PROFILE_UPDATE`. Un correo repetido devuelve `409 EMAIL_ALREADY_IN_USE`.
+Permite actualizar únicamente `display_name`. El correo de acceso es de solo lectura y no se cambia hasta tener un flujo de verificación de la nueva dirección. El teléfono, rol, estado e IDs no se modifican por esta ruta. Un body sin `display_name` devuelve `400 EMPTY_PROFILE_UPDATE`.
 
-**Importante:** B1 no verifica la propiedad del correo electrónico. El email se trata como dato de perfil no verificado y no debe utilizarse para recuperar cuenta ni como factor de seguridad hasta que exista un flujo de verificación independiente.
+**Importante:** la autenticación email/password está implementada, pero la verificación real de la dirección aún no. Actualmente el registro asigna `email_verified_at` sin enviar confirmación. Es un bloqueo de seguridad previo a piloto externo.
 
 ## 7. Registrar token FCM del dispositivo
 
@@ -192,7 +233,7 @@ Response:
 
 Devuelve JSON `format_version=1.0` con `profile`, eventos de consentimiento (incluyendo IP/User-Agent descifrados solo para la exportación autorizada, si se conservaron) y metadatos de dispositivos. Nunca devuelve access/refresh tokens ni el token FCM en claro.
 
-En B1 el export cubre únicamente identidad, consentimiento y dispositivos. Vehículos, documentos, pólizas, asistencia, reseñas y demás dominios deben incorporar sus propios export handlers en sus fases antes de afirmar que la exportación integral del producto está completa.
+La exportación actual cubre identidad, consentimiento y dispositivos. Vehículos, documentos y pólizas deben incorporarse al export handler antes de afirmar que la exportación integral de datos del conductor está completa.
 
 ## 9. Eliminar cuenta
 
