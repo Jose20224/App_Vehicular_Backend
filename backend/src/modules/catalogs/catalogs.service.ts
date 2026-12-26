@@ -5,7 +5,7 @@ import { RedisService } from '../../redis/redis.service';
 
 export type CatalogName =
   | 'vehicle-brands' | 'vehicle-models' | 'insurers' | 'emergency-numbers'
-  | 'service-types' | 'specialties' | 'departments' | 'municipalities';
+  | 'departments' | 'municipalities';
 
 export interface EmergencyNumberInput {
   label?: string;
@@ -22,7 +22,7 @@ export interface EmergencyNumberInput {
 
 const CATALOGS: CatalogName[] = [
   'vehicle-brands', 'vehicle-models', 'insurers', 'emergency-numbers',
-  'service-types', 'specialties', 'departments', 'municipalities',
+  'departments', 'municipalities',
 ];
 
 @Injectable()
@@ -98,23 +98,6 @@ export class CatalogsService {
           source_name: row.sourceName, source_url: row.sourceUrl, verified: row.verified,
           verified_at: row.verifiedAt, department: row.department, municipality: row.municipality,
         }));
-        break;
-      }
-      case 'service-types': {
-        const rows = await this.prisma.serviceType.findMany({
-          where: { isActive: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, code: true, name: true, description: true, isEmergency: true, sortOrder: true },
-        });
-        items = rows.map((row) => ({ id: row.id, code: row.code, name: row.name, description: row.description,
-          is_emergency: row.isEmergency, sort_order: row.sortOrder }));
-        break;
-      }
-      case 'specialties': {
-        const rows = await this.prisma.specialty.findMany({
-          where: { isActive: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, code: true, name: true, description: true, sortOrder: true },
-        });
-        items = rows.map((row) => ({ id: row.id, code: row.code, name: row.name, description: row.description, sort_order: row.sortOrder }));
         break;
       }
       case 'departments': {
