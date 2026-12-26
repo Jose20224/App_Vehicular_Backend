@@ -124,7 +124,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `phone_hmac` | `bytea NULL` | Índice ciego del teléfono normalizado E.164 para lookup/unicidad sin texto claro. |
 | `phone_hmac_key_version` | `varchar(100) NULL` | Versión de la clave HMAC independiente. |
 | `display_name` | `varchar(120)` | Obligatorio después de completar perfil. |
-| `email_ciphertext` | `bytea NULL` | Email cifrado cuando la cuenta utiliza identidad por correo. La autenticación email/password existe; la verificación real de la dirección sigue pendiente de implementar. |
+| `email_ciphertext` | `bytea NULL` | Email cifrado para login email/password. La verificación real de la dirección está pendiente; hoy el alta marca `email_verified_at` sin enviar un desafío, lo que bloquea el piloto externo. No es editable desde `PATCH /me` ni `/sync/push` hasta implementar verificación de cambio. |
 | `email_nonce` / `email_tag` | `bytea NULL` | Nonce/tag GCM. |
 | `email_encrypted_dek` | `bytea NULL` | Data key cifrada. |
 | `email_key_version` | `varchar(100) NULL` | Versión KMS. |
@@ -141,7 +141,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 
 **Constraints:** los campos `phone_*` son opcionales y deben estar completos como conjunto o ser todos NULL; lo mismo aplica al conjunto cifrado/HMAC de email. Para una cuenta `active` o `suspended`, la identidad debe cumplir la regla XOR de la migración `20261227110000_users_active_verified_identity`: teléfono con su metadata completa, o email cifrado/HMAC completo con `email_verified_at` presente. `role` y `status` están restringidos; nombre no vacío si status active. El teléfono y email en claro no se persisten.
 **Índices:** `UNIQUE(phone_hmac) WHERE phone_hmac IS NOT NULL AND deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
-**Reglas sync B5S:** `id` sigue siendo UUID asignado por el servicio de identidad; el cliente usa ese mismo ID al editar `profile`. `/sync/push` admite solo `display_name` y `email`. `phone_*`, `role`, `status`, OTP, sesiones y dispositivos nunca son editables desde sync. El trigger `users_profile_sync_metadata` solo incrementa `sync_version` si cambia la proyección, el estado de cuenta o `deleted_at`; actualizaciones de login/OTP no producen una versión de perfil.
+**Reglas sync B5S:** `id` sigue siendo UUID asignado por el servicio de identidad; el cliente usa ese mismo ID al editar `profile`. `/sync/push` admite solo `display_name`; `email` es de solo lectura porque no existe verificación de cambios de dirección. `phone_*`, `role`, `status`, OTP, sesiones y dispositivos nunca son editables desde sync. El trigger `users_profile_sync_metadata` solo incrementa `sync_version` si cambia la proyección, el estado de cuenta o `deleted_at`; actualizaciones de login/OTP no producen una versión de perfil.
 **Relaciones:** 1:N con vehículos, tokens, consentimientos, contactos y recordatorios. Las relaciones con talleres/proveedores son históricas y no están activas en la aplicación móvil.
 
 ### 3.2 `RefreshToken` — `refresh_tokens`
