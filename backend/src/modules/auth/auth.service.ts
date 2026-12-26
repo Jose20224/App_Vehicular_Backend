@@ -581,6 +581,13 @@ export class AuthService {
       });
 
       const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice && existingDevice.userId !== user.id) {
+        throw new ConflictException({
+          code: 'DEVICE_ID_IN_USE',
+          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
+          details: {},
+        });
+      }
       if (existingDevice) {
         await tx.syncDevice.update({
           where: { id: dto.device_id },
@@ -690,6 +697,13 @@ export class AuthService {
       });
 
       const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice && existingDevice.userId !== user.id) {
+        throw new ConflictException({
+          code: 'DEVICE_ID_IN_USE',
+          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
+          details: {},
+        });
+      }
       if (existingDevice) {
         await tx.syncDevice.update({
           where: { id: dto.device_id },
@@ -800,6 +814,13 @@ export class AuthService {
       }
 
       const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
+      if (existingDevice && existingDevice.userId !== user.id) {
+        throw new ConflictException({
+          code: 'DEVICE_ID_IN_USE',
+          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
+          details: {},
+        });
+      }
       if (existingDevice) {
         await tx.syncDevice.update({
           where: { id: dto.device_id },
