@@ -41,6 +41,8 @@ La consulta de un taller, la solicitud de una revisión mecánica o la contratac
 - No se debe exigir el teléfono personal si el usuario utiliza una modalidad de acceso que no lo necesita.
 - Las APIs de sincronización solo aceptan el perfil y las entidades personales/vehiculares expresamente permitidas.
 
+El teléfono personal puede permanecer vacío en una cuenta email/password. La app todavía no incluye el flujo autenticado para vincular un teléfono opcional; ese proceso deberá verificarlo con OTP antes de guardarlo. Diseño: [optional-phone-linking.md](optional-phone-linking.md).
+
 ## Autenticación antes de pruebas externas
 
 - El acceso por correo/contraseña no requiere teléfono personal.
