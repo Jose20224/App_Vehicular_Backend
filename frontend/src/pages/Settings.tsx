@@ -148,7 +148,7 @@ function EditAccount() {
             void action.run(async () => {
               const next = await api<Profile>('/me', {
                 method: 'PATCH',
-                body: { display_name: f.display_name, ...(f.email ? { email: f.email } : {}) },
+                body: { display_name: f.display_name },
               });
               update(next);
               await cache.invalidateQueries({ queryKey: ['api'] });
@@ -165,10 +165,11 @@ function EditAccount() {
               defaultValue={query.data?.display_name || user?.display_name}
             />
           </label>
-          <label>
-            Correo electrónico
-            <input type="email" name="email" defaultValue={query.data?.email || ''} />
-          </label>
+          <div className="stack">
+            <span className="fine">Correo de acceso</span>
+            <p>{query.data?.email || 'No has vinculado un correo electrónico.'}</p>
+            <small className="fine">Para cambiar el correo será necesario verificar la nueva dirección. Esa función todavía no está habilitada.</small>
+          </div>
           <div className="stack">
             <span className="fine">Teléfono (opcional)</span>
             <p>{query.data?.phone || 'No has agregado un teléfono. No lo necesitas para acceder con correo.'}</p>
