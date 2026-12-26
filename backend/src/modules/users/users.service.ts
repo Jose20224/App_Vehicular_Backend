@@ -64,7 +64,7 @@ export class UsersService {
 
   async patchMe(userId: string, dto: PatchMeDto): Promise<Record<string, unknown>> {
     const data: Prisma.UserUpdateManyMutationInput = {};
-    if (dto.display_name === undefined && dto.email === undefined) {
+    if (dto.display_name === undefined) {
       throw new BadRequestException({
         code: 'EMPTY_PROFILE_UPDATE',
         message: 'Debes indicar al menos un campo para actualizar.',
@@ -72,18 +72,6 @@ export class UsersService {
       });
     }
     if (dto.display_name !== undefined) data.displayName = dto.display_name.trim();
-    if (dto.email !== undefined) {
-      const normalizedEmail = dto.email.trim().toLowerCase();
-      const encrypted = await this.crypto.encrypt(normalizedEmail, 'users.email');
-      const index = await this.crypto.blindIndex(normalizedEmail, 'users.email');
-      data.emailCiphertext = prismaBytes(encrypted.ciphertext);
-      data.emailNonce = prismaBytes(encrypted.nonce);
-      data.emailTag = prismaBytes(encrypted.tag);
-      data.emailEncryptedDek = prismaBytes(encrypted.encryptedDek);
-      data.emailKeyVersion = encrypted.keyVersion;
-      data.emailHmac = prismaBytes(index.digest);
-      data.emailHmacKeyVersion = index.keyVersion;
-    }
     data.updatedAt = new Date();
     try {
       // Condición de estado para evitar que un PATCH concurrente vuelva a escribir
@@ -98,13 +86,6 @@ export class UsersService {
         details: {},
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException({
-          code: 'EMAIL_ALREADY_IN_USE',
-          message: 'Ese correo ya está asociado a otra cuenta.',
-          details: {},
-        });
-      }
       throw error;
     }
     return this.getMe(userId);
