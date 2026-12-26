@@ -525,8 +525,8 @@
 - **Prioridad:** moderado; validar antes de cerrar el diseño de documentos personales.
 - **Origen:** la lista de tipos B3 incluye `licencia`, pero la tabla `vehicle_documents` y sus endpoints actuales requieren `vehicle_id`; conceptualmente una licencia de conducir pertenece al conductor, no a un vehículo específico.
 - **Riesgo:** el usuario tendría que asociar artificialmente la misma licencia a uno de sus vehículos, y no podría conservarla si no tiene vehículo registrado.
-- **Estado:** B3 conserva el alcance implementado (documentos bajo vehículo) para no cambiar el contrato de endpoints sin aprobación. Se documentó la discrepancia en `data-dictionary.md` y `offline-sync-contract.md`.
-- **Acción requerida:** decidir si la licencia será un documento personal (`vehicle_id NULL` y rutas `/me/documents`) o si el producto realmente la quiere asociar a cada vehículo. Si se elige documento personal, ampliar FK, constraints, endpoints y reglas de sync en una migración compatible.
+- **Estado:** decisión de producto: la licencia de conducir es un documento personal del titular, no del vehículo. La UI y el sincronizador ya no aceptan nuevas licencias en `vehicle_documents`; el valor enum heredado se conserva solo para leer registros antiguos. No se borran ni migran automáticamente registros existentes.
+- **Acción requerida:** crear una entidad personal (por ejemplo `user_documents`) con FK a `users`, endpoints `/me/documents`, carga S3 privada, vigencias/recordatorios, exportación/eliminación y canal de sincronización propio. No hacer `vehicle_id NULL` en `vehicle_documents` sin revisar constraints y relaciones compuestas.
 - **Fase afectada:** documentos/perfil y B5S.
 
 
