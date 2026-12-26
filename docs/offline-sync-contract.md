@@ -30,6 +30,8 @@ PostgreSQL es la fuente de verdad. El móvil solo consume HTTPS y no se conecta 
 
 Los PDF e imágenes son archivos privados del usuario. La sincronización replica metadatos; los binarios se cargan y descargan mediante el flujo de URL firmada y se guardan localmente solo bajo las reglas de privacidad y almacenamiento de la app.
 
+La licencia de conducir no se replica todavía: el esquema activo `vehicle_documents` exige un vehículo propietario y no es correcto asociar ahí un documento personal. La entidad `user_documents` y su canal se implementarán de forma aditiva en una fase posterior; consulta [personal-documents-scope.md](personal-documents-scope.md).
+
 ## 3. Datos fuera del alcance
 
 El móvil no descarga ni guarda como datos de negocio:
