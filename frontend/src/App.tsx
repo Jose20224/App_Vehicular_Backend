@@ -8,8 +8,6 @@ import { DocumentDetail, DocumentForm, PolicyForm, PolicyDetail } from './pages/
 import { Capacitor } from '@capacitor/core';
 import { API_BASE } from './api';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
-const Directory = lazy(() => import('./pages/Directory'));
-const AssistancePages = lazy(() => import('./pages/Assistance'));
 const SettingsPages = lazy(() => import('./pages/Settings'));
 function Protected() {
   return useSession().user ? <Outlet /> : <Navigate to="/bienvenida" replace />;
@@ -51,8 +49,6 @@ function Layout() {
       <nav className="bottomnav" aria-label="Navegación principal">
         {[
           ['/inicio', 'home', 'Inicio'],
-          ['/talleres', 'workshop', 'Talleres'],
-          ['/asistencia', 'help', 'Auxilio'],
           ['/ajustes', 'settings', 'Mi cuenta'],
         ].map(([to, icon, label]) => (
           <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>
@@ -95,8 +91,6 @@ export function App() {
             <Route path="/documentos/:id" element={<DocumentDetail />} />
             <Route path="/vehiculos/:id/polizas/nueva" element={<PolicyForm />} />
             <Route path="/vehiculos/:id/polizas/:policyId" element={<PolicyDetail />} />
-            <Route path="/talleres/*" element={<Directory />} />
-            <Route path="/asistencia/*" element={<AssistancePages />} />
             <Route path="/ajustes/*" element={<SettingsPages />} />
             <Route path="/notificaciones" element={<SettingsPages view="notifications" />} />
             <Route path="/contactos" element={<SettingsPages view="contacts" />} />
