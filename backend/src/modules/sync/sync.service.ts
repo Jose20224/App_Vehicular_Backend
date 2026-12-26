@@ -82,7 +82,7 @@ const MAX_BATCH_MUTATIONS = 50;
 const MAX_MUTATION_BYTES = 256 * 1024;
 const MAX_BATCH_BYTES = MAX_BATCH_MUTATIONS * MAX_MUTATION_BYTES;
 const ALLOWED_VEHICLE_TYPES = new Set(['motorcycle', 'automobile', 'pickup', 'truck', 'bus', 'other']);
-const ALLOWED_DOCUMENT_TYPES = new Set(['poliza', 'circulacion', 'revision', 'licencia', 'otro']);
+const ALLOWED_DOCUMENT_TYPES = new Set(['poliza', 'circulacion', 'revision', 'otro']);
 const ALLOWED_OFFSETS = new Set([30, 15, 7, 1, 0]);
 
 @Injectable()
