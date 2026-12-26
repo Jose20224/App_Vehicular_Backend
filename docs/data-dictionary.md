@@ -389,7 +389,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 
 **Renovación:** crear un nuevo UUID, archivar la póliza activa anterior, establecer `previous_policy_id` y conservar ambas filas. El estado de vigencia (`vigente`, `por_vencer`, `vencido`) se calcula en `America/Managua`; el umbral `DOCUMENT_EXPIRING_SOON_DAYS` es 30 días por defecto.
 
-**Pendiente de producto:** B3 exige `vehicle_id` para todo `VehicleDocument`, incluso tipo `licencia`. Si la licencia debe pertenecer al perfil del conductor y no a un vehículo, se requiere ampliar el contrato con documentos personales; ver F-054 en `technical-findings.md`.
+**Decisión de producto aplicada:** la licencia pertenece al titular y no a `VehicleDocument`. Las nuevas altas de tipo `licencia` se rechazan; el valor enum se conserva solo para filas heredadas. La entidad `user_documents` será una migración aditiva y su alcance está en `personal-documents-scope.md`.
 
 ## 6. Recordatorios y notificaciones
 
@@ -1021,7 +1021,7 @@ El promedio y total del taller se calculan únicamente con reseñas `published` 
 |---|---|---|
 | `user_id` | `uuid` | Propietario; debe coincidir con el dispositivo registrado. |
 | `device_id` | `uuid` | FK compuesta a `sync_devices(user_id,id)`. |
-| `channel` | `varchar(40)` | `all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `assistance_requests` o `reminders`. |
+| `channel` | `varchar(40)` | `all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts` o `reminders`. `assistance_requests` es un canal histórico y no existe en el contrato activo. |
 | `acknowledged_cursor` | `bigint` | Watermark reconocido por canal; nunca decrece. |
 | `last_pulled_at` | `timestamptz NULL` | Última confirmación del canal. |
 | `created_at`, `updated_at` | `timestamptz` | UTC. |
