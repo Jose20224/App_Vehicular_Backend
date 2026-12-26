@@ -85,7 +85,7 @@ function Settings() {
         <Row
           icon="settings"
           title="Permisos de la app"
-          subtitle="Ubicación y acceso a funciones"
+          subtitle="Archivos y notificaciones"
           to="/ajustes/permisos"
         />
         <Row icon="shield" title="Seguridad de la sesión" to="/ajustes/seguridad" />
