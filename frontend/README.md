@@ -48,7 +48,7 @@ Agregar los orígenes de la aplicación al `CORS_ORIGINS` del backend: `https://
 - Bienvenida, registro e inicio de sesión, consentimiento, renovación de tokens y cierre de sesión con purga de datos privados.
 - Perfil y datos personales del titular de la cuenta.
 - Crear, consultar, editar y eliminar vehículos propios.
-- Guardar y consultar documentos vehiculares (circulación, licencias, revisión y otros tipos del catálogo), con carga/descarga privada de PDF e imágenes.
+- Guardar y consultar documentos vinculados al vehículo (circulación, revisión y otros tipos admitidos), con carga/descarga privada de PDF e imágenes. La licencia de conducir pertenece al titular y queda pendiente de un módulo de documentos personales.
 - Registrar pólizas, aseguradora, número de póliza, vigencias y documento asociado.
 - Recordatorios de vencimientos, notificaciones y preferencias.
 - Contactos personales de emergencia bajo control del usuario.
