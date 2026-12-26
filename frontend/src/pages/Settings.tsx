@@ -58,7 +58,7 @@ function Settings() {
       <section className="profile-card">
         <span className="avatar">{user?.display_name[0]?.toUpperCase()}</span>
         <h2>{user?.display_name}</h2>
-        <p>{user?.phone || 'Cuenta verificada'}</p>
+        <p>{user?.email || user?.phone || 'Cuenta personal'}</p>
         <Link to="/ajustes/cuenta" className="text-button">
           Editar mi perfil
         </Link>
@@ -169,10 +169,10 @@ function EditAccount() {
             Correo electrónico
             <input type="email" name="email" defaultValue={query.data?.email || ''} />
           </label>
-          <label>
-            Teléfono verificado
-            <input disabled value={query.data?.phone || user?.phone || ''} />
-          </label>
+          <div className="stack">
+            <span className="fine">Teléfono (opcional)</span>
+            <p>{query.data?.phone || 'No has agregado un teléfono. No lo necesitas para acceder con correo.'}</p>
+          </div>
           <Submit pending={action.pending}>Guardar cambios</Submit>
         </form>
       )}
