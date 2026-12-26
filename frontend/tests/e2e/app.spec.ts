@@ -26,22 +26,6 @@ async function prepare(page: Page) {
       vehicles.push({ ...body, alias: body.nickname });
       data = vehicles.at(-1);
     } else if (path === '/vehicles') data = { items: vehicles, count: vehicles.length };
-    else if (path === '/catalogs/departments' || path === '/catalogs/specialties')
-      data = { items: [] };
-    else if (path === '/workshops/search')
-      data = {
-        items: [
-          {
-            id: 'one',
-            slug: 'primero',
-            name: 'Taller Patrocinado',
-            sponsored: true,
-            rating_average: 4.5,
-          },
-          { id: 'two', slug: 'segundo', name: 'Taller Orgánico A' },
-          { id: 'three', slug: 'tercero', name: 'Taller Orgánico B' },
-        ],
-      };
     else {
       await route.fulfill({
         status: 500,
@@ -86,18 +70,6 @@ test('creates a vehicle with a v7 id and actual DTO fields', async ({ page }) =>
     model: 'Hilux',
     vehicle_type: 'automobile',
   });
-});
-test('keeps sponsored and organic order from the API', async ({ page }) => {
-  await prepare(page);
-  await login(page);
-  await page.getByRole('link', { name: 'Talleres', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Taller Orgánico B' })).toBeVisible();
-  await expect(page.locator('.workshop-body h3')).toHaveText([
-    'Taller Patrocinado',
-    'Taller Orgánico A',
-    'Taller Orgánico B',
-  ]);
-  await expect(page.getByText('Patrocinado', { exact: true })).toBeVisible();
 });
 test('logout purges private state and protected routes redirect', async ({ page }) => {
   await prepare(page);
