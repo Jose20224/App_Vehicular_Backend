@@ -22,28 +22,6 @@ const DEPARTMENTS = [
   { code: 'RACCS', name: 'Región Autónoma de la Costa Caribe Sur', type: 'autonomous_region', municipalities: ['Bluefields', 'Corn Island', 'La Cruz de Río Grande', 'Desembocadura de Río Grande', 'El Ayote', 'El Rama', 'El Tortuguero', 'Kukrahill', 'Laguna de Perlas', 'Muelle de los Bueyes', 'Nueva Guinea', 'Paiwas'] },
 ] as const;
 
-const SERVICE_TYPES = [
-  ['grua', 'Grúa', 'Traslado de vehículos averiados o inmovilizados.', true],
-  ['cerrajeria_vial', 'Cerrajería vial', 'Apertura o asistencia con llaves del vehículo.', true],
-  ['cambio_neumaticos', 'Cambio de neumáticos', 'Cambio de llanta o asistencia por pinchazo.', true],
-  ['asistencia_medica_basica', 'Asistencia médica básica', 'Primera asistencia; no sustituye servicios de emergencia médica.', true],
-  ['combustible', 'Combustible', 'Suministro de combustible en carretera.', false],
-  ['otro', 'Otro', 'Otro tipo de asistencia vial.', false],
-] as const;
-
-const SPECIALTIES = [
-  ['mecanica_general', 'Mecánica general', 'Mantenimiento y reparación mecánica.'],
-  ['mecanica_motocicletas', 'Mecánica de motocicletas', 'Diagnóstico y reparación de motocicletas.'],
-  ['electricidad_automotriz', 'Electricidad automotriz', 'Sistemas eléctricos y electrónicos.'],
-  ['frenos', 'Frenos', 'Inspección y reparación de frenos.'],
-  ['llantas_neumaticos', 'Llantas y neumáticos', 'Llantas, neumáticos y balanceo.'],
-  ['transmision', 'Transmisión', 'Sistemas de transmisión y embrague.'],
-  ['suspension_direccion', 'Suspensión y dirección', 'Suspensión, amortiguación y dirección.'],
-  ['carroceria_pintura', 'Carrocería y pintura', 'Reparación exterior y pintura.'],
-  ['aire_acondicionado', 'Aire acondicionado', 'Climatización automotriz.'],
-  ['diagnostico', 'Diagnóstico vehicular', 'Escaneo y diagnóstico de fallas.'],
-] as const;
-
 function slug(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -83,35 +61,7 @@ export async function seedNicaraguaCatalogs(prisma: PrismaClient): Promise<void>
     }
   }
 
-  for (const [index, [code, name, description, isEmergency]] of SERVICE_TYPES.entries()) {
-    await prisma.$executeRaw(Prisma.sql`
-      INSERT INTO public.service_types (code, name, description, is_emergency, is_active, sort_order)
-      VALUES (${code}, ${name}, ${description}, ${isEmergency}, TRUE, ${index + 1})
-      ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
-        is_emergency = EXCLUDED.is_emergency, is_active = TRUE, sort_order = EXCLUDED.sort_order,
-        updated_at = clock_timestamp()
-      WHERE public.service_types.name IS DISTINCT FROM EXCLUDED.name
-        OR public.service_types.description IS DISTINCT FROM EXCLUDED.description
-        OR public.service_types.is_emergency IS DISTINCT FROM EXCLUDED.is_emergency
-        OR public.service_types.is_active IS DISTINCT FROM TRUE
-        OR public.service_types.sort_order IS DISTINCT FROM EXCLUDED.sort_order
-    `);
-  }
-
-  for (const [index, [code, name, description]] of SPECIALTIES.entries()) {
-    await prisma.$executeRaw(Prisma.sql`
-      INSERT INTO public.specialties (code, name, description, is_active, sort_order)
-      VALUES (${code}, ${name}, ${description}, TRUE, ${index + 1})
-      ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
-        is_active = TRUE, sort_order = EXCLUDED.sort_order, updated_at = clock_timestamp()
-      WHERE public.specialties.name IS DISTINCT FROM EXCLUDED.name
-        OR public.specialties.description IS DISTINCT FROM EXCLUDED.description
-        OR public.specialties.is_active IS DISTINCT FROM TRUE
-        OR public.specialties.sort_order IS DISTINCT FROM EXCLUDED.sort_order
-    `);
-  }
-
   if (municipalityCount !== 153) throw new Error(`Se esperaban 153 municipios y se definieron ${municipalityCount}.`);
-  console.info(`Catálogos B5 aplicados: ${DEPARTMENTS.length} departamentos/regiones, ${municipalityCount} municipios, ${SERVICE_TYPES.length} tipos de servicio y ${SPECIALTIES.length} especialidades.`);
+  console.info(`Catálogos territoriales aplicados: ${DEPARTMENTS.length} departamentos/regiones y ${municipalityCount} municipios.`);
   console.info('No se sembraron teléfonos de emergencia: cada número debe recibirse y verificarse contra una fuente oficial antes de publicarse.');
 }
