@@ -82,8 +82,8 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Recordatorios | `NotificationLog` / `notification_logs` | Lectura acotada del historial propio | No, evento técnico del servidor |
 | Catálogos | `EmergencyNumber` / `emergency_numbers` | Solo lectura de números verificados | No |
 | Catálogos | `EmergencyContact` / `emergency_contacts` | CRUD propio | Sí |
-| Catálogos | `ServiceType` / `service_types` | Solo lectura | No |
-| Catálogos | `Specialty` / `specialties` | Solo lectura | No |
+| Catálogos (histórico) | `ServiceType` / `service_types` | No expuesto en la API móvil activa | No |
+| Catálogos (histórico) | `Specialty` / `specialties` | No expuesto en la API móvil activa | No |
 | Catálogos | `Department` / `departments` | Solo lectura | No |
 | Catálogos | `Municipality` / `municipalities` | Solo lectura | No |
 | Directorio (histórico) | `Workshop` / `workshops` | No expuesto en la API móvil activa | No |
@@ -95,18 +95,18 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Reseñas (histórico) | `Review` / `reviews` | No expuesto en la API móvil activa | No |
 | Reseñas (histórico) | `ReviewReply` / `review_replies` | No expuesto en la API móvil activa | No |
 | Reseñas (histórico) | `ReviewReport` / `review_reports` | No expuesto en la API móvil activa | No |
-| Publicidad | `AdPlan` / `ad_plans` | Solo lectura para negocios | No |
-| Publicidad | `AdSlot` / `ad_slots` | Solo lectura para negocios | No |
-| Publicidad | `AdCampaign` / `ad_campaigns` | Dueño anunciante y admin; nunca usuario conductor | No, contratación B2B online |
-| Publicidad | `AdMetric` / `ad_metrics` | Lectura agregada al anunciante y admin | No |
-| Cobro | `Payment` / `payments` | Dueño anunciante y admin | No, operación B2B con Idempotency-Key |
-| Cobro | `Invoice` / `invoices` | Dueño anunciante y admin | No, documento emitido por servidor |
-| Cobro | `PaymentProof` / `payment_proofs` | Dueño anunciante y admin | No, comprobante B2B con Idempotency-Key |
+| Comercial (histórico) | `AdPlan` / `ad_plans` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdSlot` / `ad_slots` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdCampaign` / `ad_campaigns` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdMetric` / `ad_metrics` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `Payment` / `payments` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `Invoice` / `invoices` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `PaymentProof` / `payment_proofs` | No expuesto en la API móvil activa | No |
 | Auditoría | `AuditLog` / `audit_logs` | Solo admin/operación autorizada | No |
 | Sync | `SyncDevice` / `sync_devices` | Operación acotada al usuario/dispositivo | No, control de protocolo |
 | Sync | `ProcessedMutation` / `processed_mutations` | Nunca expone payload sensible completo | No, idempotencia del servidor |
 | Soporte | `IdempotencyRecord` / `idempotency_records` | Nunca se expone directamente | No, replay B2B 24 h |
-| Soporte | `ExchangeRate` / `exchange_rates` | Solo lectura de tasa vigente para clientes | No, dato informativo administrado |
+| Comercial (histórico) | `ExchangeRate` / `exchange_rates` | No expuesto en la API móvil activa | No |
 
 ## 3. Identidad
 
