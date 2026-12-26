@@ -7,7 +7,6 @@ import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
-import { GoogleLoginDto } from './dto/google-login.dto';
 
 @ApiTags('Autenticación')
 @Controller('auth')
@@ -44,14 +43,6 @@ export class AuthController {
   @ApiOperation({ summary: 'Iniciar sesión con correo electrónico y contraseña.' })
   loginEmail(@Body() dto: LoginEmailDto, @Req() request: Request) {
     return this.auth.loginEmail(dto, request);
-  }
-
-  @Public()
-  @Post('google')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Iniciar sesión o registrarse utilizando cuenta de Google.' })
-  loginGoogle(@Body() dto: GoogleLoginDto, @Req() request: Request) {
-    return this.auth.loginGoogle(dto, request);
   }
 
   @Public()
