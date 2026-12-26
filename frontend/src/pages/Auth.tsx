@@ -39,7 +39,7 @@ export function Welcome() {
       <div className="feature-list">
         {[
           ['car', 'Tus vehículos', 'Mantén los datos de tus vehículos organizados.'],
-          ['document', 'Documentos y pólizas', 'Guarda licencias, circulación, revisión y seguros.'],
+          ['document', 'Documentos y pólizas', 'Guarda circulación, revisión, seguros y otros documentos de tus vehículos.'],
           ['bell', 'Vencimientos y recordatorios', 'Recibe avisos para mantener tus documentos al día.'],
         ].map(([icon, title, subtitle]) => (
           <div className="row" key={title}>
