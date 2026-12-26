@@ -4,6 +4,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { IsInt, Min } from 'class-validator';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 import { Client } from 'pg';
 import request from 'supertest';
 import { GenericContainer, Wait } from 'testcontainers';
