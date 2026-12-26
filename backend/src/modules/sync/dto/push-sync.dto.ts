@@ -9,12 +9,6 @@ export class SyncMutationDto {
   @IsString() @IsIn([
     'profile', 'vehicle', 'vehicle_document', 'insurance_policy',
     'notification_preference', 'emergency_contact',
-    'reminder', 'notification_log', 'insurer', 'emergency_number', 'service_type',
-    'specialty', 'department', 'municipality', 'vehicle_brand', 'vehicle_model',
-    'workshop', 'workshop_specialty', 'workshop_photo', 'service_offering', 'assistance_provider',
-    'review', 'review_reply', 'ad_plan', 'ad_slot', 'ad_campaign', 'ad_metric',
-    'payment', 'invoice', 'payment_proof', 'audit_log', 'admin_audit_log', 'business_claim', 'refresh_token', 'device_token',
-    'sync_device', 'processed_mutation', 'exchange_rate', 'consent_log',
   ]) entity!: string;
   @IsIn(['upsert', 'delete']) operation!: 'upsert' | 'delete';
   @IsUUID() id!: string;
