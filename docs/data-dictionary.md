@@ -338,7 +338,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `id` | `uuid` | UUID v7 generado por el cliente. |
 | `user_id` | `uuid` | FK a `users`, indexado; siempre filtrado por dueño. |
 | `vehicle_id` | `uuid` | Obligatorio en B3; FK compuesta `(vehicle_id,user_id)` a `vehicles`. |
-| `document_type` | enum | `poliza`, `circulacion`, `revision`, `licencia`, `otro`. |
+| `document_type` | enum | `poliza`, `circulacion`, `revision`, `otro`. `licencia` permanece solo como valor legado del enum; la API rechaza nuevas altas de licencia en documentos de vehículo. |
 | `title` | `varchar(120)` | Obligatorio, no vacío. |
 | `issuer_name` | `varchar(120) NULL` | Emisor opcional. |
 | `valid_from`, `valid_until` | `date NULL` | Si ambas existen, `valid_until > valid_from`. |
