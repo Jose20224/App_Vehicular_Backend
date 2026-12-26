@@ -6,7 +6,7 @@ Backend de la aplicación móvil de gestión vehicular para conductores y propie
 
 ## Alcance activo del producto
 
-El producto actual es exclusivamente la aplicación móvil del conductor/propietario. Sus cuentas guardan datos propios, vehículos, licencias y otros documentos, pólizas, fechas de vencimiento, recordatorios, preferencias y contactos personales de emergencia.
+El producto actual es exclusivamente la aplicación móvil del conductor/propietario. Sus cuentas guardan datos propios, vehículos, documentos vehiculares, pólizas, fechas de vencimiento, recordatorios, preferencias y contactos personales de emergencia. La licencia de conducir se tratará como documento personal, en un módulo separado pendiente de implementar.
 
 No forman parte del producto activo los perfiles de mecánicos/talleres/proveedores, directorios comerciales, solicitudes de servicio, reseñas, anuncios, suscripciones, pagos ni facturación B2B. Los módulos B6–B10 están desconectados del montaje de la API y de las pantallas móviles; se conservan sus archivos y migraciones como referencia futura.
 
