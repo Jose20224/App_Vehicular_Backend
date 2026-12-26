@@ -41,6 +41,14 @@ La consulta de un taller, la solicitud de una revisión mecánica o la contratac
 - No se debe exigir el teléfono personal si el usuario utiliza una modalidad de acceso que no lo necesita.
 - Las APIs de sincronización solo aceptan el perfil y las entidades personales/vehiculares expresamente permitidas.
 
+## Autenticación antes de pruebas externas
+
+- El acceso por correo/contraseña no requiere teléfono personal.
+- El OTP por teléfono es opcional como método alternativo.
+- El acceso con Google está temporalmente deshabilitado; el flujo anterior aceptaba un identificador fabricado desde el correo y no verificaba una credencial de Google.
+- El registro por correo marca actualmente `email_verified_at` al crear la cuenta sin enviar un enlace/código de verificación. Este punto debe corregirse con un proveedor de correo y una verificación real antes de invitar usuarios externos.
+
+No considerar la autenticación lista para un piloto externo hasta implementar verificación del correo y el flujo real de Google (si se desea habilitar Google).
 ## Estado técnico de los módulos diferidos
 
 Los módulos B6 (talleres), B7 (proveedores y solicitudes de asistencia), B8 (reseñas), B9 (publicidad) y B10 (facturación de anunciantes) no forman parte del producto móvil activo. Sus controladores se retiran del montaje de la API y sus pantallas del enrutamiento móvil.
