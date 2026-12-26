@@ -541,6 +541,7 @@ model Vehicle {
 }
 
 
+/// `licencia` is retained only for legacy-row compatibility. New vehicle-document writes reject it; driver licences belong to the personal-document domain.
 enum VehicleDocumentType {
   poliza
   circulacion
