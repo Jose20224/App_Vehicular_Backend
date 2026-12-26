@@ -369,11 +369,9 @@ export function Login() {
             ? isRegistering
               ? 'Crear cuenta'
               : 'Iniciar sesión'
-            : authMode === 'google'
-              ? 'Continuar con Google'
-              : step === 'phone'
-                ? 'Enviar código'
-                : 'Verificar y continuar'}
+            : step === 'phone'
+              ? 'Enviar código'
+              : 'Verificar y continuar'}
           <Icon name="arrow" size={18} />
         </Submit>
 
@@ -413,7 +411,7 @@ export function Login() {
 
       <div className="secure-note">
         <Icon name="shield" size={18} />
-        <p>Tus datos están protegidos y cifrados de extremo a extremo.</p>
+        <p>Tu conexión está protegida y los campos sensibles se cifran en el servidor.</p>
       </div>
     </main>
   );
