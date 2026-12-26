@@ -1,3 +1,5 @@
+> **Estado del producto:** fuera del alcance móvil actual. No se exponen perfiles de proveedores, búsquedas, solicitudes de asistencia ni trabajadores de notificación desde la API activa. Se conserva como referencia histórica/futura; no se aceptan nuevas solicitudes por la sincronización móvil.
+
 # B7 — Proveedores y solicitudes de asistencia en carretera
 
 **Estado:** implementación incorporada sobre B6/B5S; despliegue de migración y validación contra PostgreSQL/Redis/Twilio pendientes.  
