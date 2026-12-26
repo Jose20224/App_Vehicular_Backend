@@ -11,6 +11,7 @@ import { VehiclesModule } from './modules/vehicles/vehicles.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { RemindersModule } from './modules/reminders/reminders.module';
 import { CatalogsModule } from './modules/catalogs/catalogs.module';
+import { EmergencyModule } from './modules/emergency/emergency.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AppReleaseModule } from './modules/app-release/app-release.module';
@@ -23,7 +24,7 @@ import { ResourceOwnerGuard } from './common/guards/resource-owner.guard';
 
 @Module({
   imports: [SentryModule.forRoot(), AppConfigModule, PrismaModule, RedisModule, SecurityModule, StorageModule, HealthModule, AuthModule, UsersModule,
-    VehiclesModule, DocumentsModule, RemindersModule, CatalogsModule, SyncModule,
+    VehiclesModule, DocumentsModule, RemindersModule, CatalogsModule, EmergencyModule, SyncModule,
     AdminModule, AppReleaseModule],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
