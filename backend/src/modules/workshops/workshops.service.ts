@@ -13,6 +13,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { FieldCryptoService, type EncryptedField } from '../../security/field-crypto.service';
 import { ObjectStorageService } from '../../storage/object-storage.service';
 import { RedisService } from '../../redis/redis.service';
+import { AppConfigService } from '../../config/config.module';
 import { generateUuidV7 } from '../../common/uuid-v7';
 import type { CreateWorkshopDto } from './dto/create-workshop.dto';
 import type { UpdateWorkshopDto } from './dto/update-workshop.dto';
@@ -93,6 +94,7 @@ export class WorkshopsService {
     private readonly crypto: FieldCryptoService,
     private readonly storage: ObjectStorageService,
     private readonly redis: RedisService,
+    private readonly config: AppConfigService,
   ) {}
 
   async createWorkshop(userId: string, dto: CreateWorkshopDto): Promise<Record<string, unknown>> {
@@ -375,7 +377,7 @@ export class WorkshopsService {
     let cacheKey: string | null = null;
     try {
       cacheVersion = (await this.redis.client.get('directory:workshops:version')) ?? '0';
-      cacheKey = `directory:workshops:${cacheVersion}:${createHash('sha256').update(JSON.stringify({ ...normalizedQuery, monetization_enabled: process.env.MONETIZATION_ENABLED?.trim().toLowerCase() === 'true' })).digest('hex')}`;
+      cacheKey = `directory:workshops:${cacheVersion}:${createHash('sha256').update(JSON.stringify({ ...normalizedQuery, monetization_enabled: this.config.value.monetizationEnabled })).digest('hex')}`;
       const cached = await this.redis.client.get(cacheKey);
       if (cached) return JSON.parse(cached) as Record<string, unknown>;
     } catch {
@@ -417,7 +419,7 @@ export class WorkshopsService {
           AND (c.municipality_id IS NULL OR c.municipality_id = w.municipality_id)
           AND slot.code IN ('sponsored_result', 'premium_profile')
           AND c.status = 'active' AND c.sponsored AND c.payment_confirmed_at IS NOT NULL
-          AND ${process.env.MONETIZATION_ENABLED?.trim().toLowerCase() === 'true'}::boolean
+          AND ${this.config.value.monetizationEnabled}::boolean
           AND c.starts_at <= clock_timestamp() AND c.ends_at > clock_timestamp()
         ORDER BY c.last_served_at ASC NULLS FIRST, c.id ASC
         LIMIT 1
