@@ -48,9 +48,9 @@ El teléfono personal puede permanecer vacío en una cuenta email/password. La a
 - El acceso por correo/contraseña no requiere teléfono personal.
 - El OTP por teléfono es opcional como método alternativo.
 - El acceso con Google está temporalmente deshabilitado; el flujo anterior aceptaba un identificador fabricado desde el correo y no verificaba una credencial de Google.
-- El registro por correo marca actualmente `email_verified_at` al crear la cuenta sin enviar un enlace/código de verificación. Este punto debe corregirse con un proveedor de correo y una verificación real antes de invitar usuarios externos.
+- El registro por correo marca actualmente `email_verified_at` al crear la cuenta sin enviar un enlace/código de verificación. La propiedad del buzón no está comprobada.
 
-No considerar la autenticación lista para un piloto externo hasta implementar verificación del correo y el flujo real de Google (si se desea habilitar Google).
+No considerar la autenticación lista para un piloto externo hasta implementar verificación real del correo y recuperación segura de contraseña. El login con Google seguirá deshabilitado hasta verificar un ID token real si se decide ofrecerlo.
 ## Estado técnico de los módulos diferidos
 
 Los módulos B6 (talleres), B7 (proveedores y solicitudes de asistencia), B8 (reseñas), B9 (publicidad) y B10 (facturación de anunciantes) no forman parte del producto móvil activo. Sus controladores se retiran del montaje de la API y sus pantallas del enrutamiento móvil.
