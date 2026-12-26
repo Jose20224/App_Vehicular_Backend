@@ -908,22 +908,11 @@ export class SyncService {
   }
 
   private async applyProfileMutation(tx: Prisma.TransactionClient, userId: string, data: JsonObject): Promise<UserRow> {
-    this.assertAllowedKeys(data, ['display_name', 'email']);
-    if (data.display_name === undefined && data.email === undefined) throw new BadRequestException({ code: 'EMPTY_PROFILE_UPDATE', message: 'Indica al menos un campo del perfil.', details: {} });
-    const update: Prisma.UserUpdateInput = {};
-    if (data.display_name !== undefined) update.displayName = this.ensureString(data.display_name, 'display_name', 1, 120, true)!;
-    if (data.email !== undefined) {
-      const email = this.ensureString(data.email, 'email', 3, 254, true)!.toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'El correo electrónico no tiene un formato válido.', details: {} });
-      const [encrypted, index] = await Promise.all([
-        this.crypto.encrypt(email, 'users.email'), this.crypto.blindIndex(email, 'users.email'),
-      ]);
-      Object.assign(update, {
-        emailCiphertext: prismaBytes(encrypted.ciphertext), emailNonce: prismaBytes(encrypted.nonce), emailTag: prismaBytes(encrypted.tag),
-        emailEncryptedDek: prismaBytes(encrypted.encryptedDek), emailKeyVersion: encrypted.keyVersion,
-        emailHmac: prismaBytes(index.digest), emailHmacKeyVersion: index.keyVersion,
-      });
-    }
+    this.assertAllowedKeys(data, ['display_name']);
+    if (data.display_name === undefined) throw new BadRequestException({ code: 'EMPTY_PROFILE_UPDATE', message: 'Indica el nombre para actualizar el perfil.', details: {} });
+    const update: Prisma.UserUpdateInput = {
+      displayName: this.ensureString(data.display_name, 'display_name', 1, 120, true)!,
+    };
     try {
       return await tx.user.update({ where: { id: userId }, data: update });
     } catch (error) { throw error; }
