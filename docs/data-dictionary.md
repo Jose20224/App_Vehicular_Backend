@@ -1,9 +1,11 @@
 # Diccionario de datos
 
-**Producto:** aplicación móvil de gestión vehicular y asistencia en carretera para Nicaragua
+> **Nota de alcance vigente:** la aplicación móvil activa administra solo identidad/perfil, vehículos, documentos, pólizas, preferencias, recordatorios y contactos personales del conductor. Las entidades B6–B10 (talleres, proveedores, solicitudes de asistencia, reseñas, publicidad, pagos y facturas B2B) se conservan como referencia histórica del esquema, pero no forman parte de las rutas ni del almacenamiento local activo. Las migraciones/tablas que ya existen no se eliminan automáticamente.
+
+**Producto:** aplicación móvil de gestión de vehículos y documentos personales para Nicaragua
 **Versión:** 0.3.0
 **Fecha:** 2026-11-09
-**Estado:** referencia implementada hasta B5S en backend; la réplica SQLite y la coordinación Flutter quedan para la fase móvil.
+**Estado:** referencia del esquema físico; las entidades B6–B10 son históricas/diferidas y no activas en el producto móvil actual.
 
 Este documento define las entidades lógicas, sus columnas, tipos PostgreSQL, restricciones, índices y relaciones. La implementación física puede ajustar nombres internos, pero no puede debilitar las reglas de propiedad, cifrado, sincronización o integridad aquí descritas sin una decisión registrada en `decisions.md`.
 
@@ -84,15 +86,15 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Catálogos | `Specialty` / `specialties` | Solo lectura | No |
 | Catálogos | `Department` / `departments` | Solo lectura | No |
 | Catálogos | `Municipality` / `municipalities` | Solo lectura | No |
-| Directorio | `Workshop` / `workshops` | Público: lectura; dueño: CRUD de su ficha | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `WorkshopSpecialty` / `workshop_specialties` | Público: lectura; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `WorkshopPhoto` / `workshop_photos` | Público: lectura de publicadas; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `ServiceOffering` / `service_offerings` | Público: lectura; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Asistencia | `AssistanceProvider` / `assistance_providers` | Público: lectura; dueño: CRUD de ficha | No en B5S; sync de negocio requiere fase/contrato separado |
-| Asistencia | `AssistanceRequest` / `assistance_requests` | CRUD/seguimiento del solicitante; proveedor asignado ve lo necesario | Sí, conductor: push/pull B5S |
-| Reseñas | `Review` / `reviews` | Lectura pública; creación de usuario; moderación admin | No en B5S; B8 online-only |
-| Reseñas | `ReviewReply` / `review_replies` | Lectura pública; dueño solo inserta respuesta | No en B5S; B8 online-only |
-| Reportes | `ReviewReport` / `review_reports` | Usuarios y dueño reportan; admin resuelve | No |
+| Directorio (histórico) | `Workshop` / `workshops` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `WorkshopSpecialty` / `workshop_specialties` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `WorkshopPhoto` / `workshop_photos` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `ServiceOffering` / `service_offerings` | No expuesto en la API móvil activa | No |
+| Asistencia (histórico) | `AssistanceProvider` / `assistance_providers` | No expuesto en la API móvil activa | No |
+| Asistencia (histórico) | `AssistanceRequest` / `assistance_requests` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `Review` / `reviews` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `ReviewReply` / `review_replies` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `ReviewReport` / `review_reports` | No expuesto en la API móvil activa | No |
 | Publicidad | `AdPlan` / `ad_plans` | Solo lectura para negocios | No |
 | Publicidad | `AdSlot` / `ad_slots` | Solo lectura para negocios | No |
 | Publicidad | `AdCampaign` / `ad_campaigns` | Dueño anunciante y admin; nunca usuario conductor | No, contratación B2B online |
