@@ -1,6 +1,8 @@
 # Arquitectura de datos y conexión
 
-**Producto:** aplicación móvil de gestión vehicular y asistencia en carretera para Nicaragua
+> **Alcance activo actualizado:** la aplicación vigente es exclusivamente móvil para el conductor/propietario del vehículo. El producto activo cubre cuenta personal, vehículos, documentos, pólizas, recordatorios, preferencias y contactos personales. Los dominios B6–B10 (talleres, proveedores, solicitudes de servicio, reseñas, publicidad y facturación B2B) son históricos/diferidos y no están montados en la API activa. Las tablas existentes se conservan, pero no autorizan rutas ni datos nuevos en el móvil.
+
+**Producto:** aplicación móvil de gestión de vehículos y documentos personales para Nicaragua
 **Estado:** propuesta de arquitectura base para revisión y aprobación
 **Versión:** 0.1.0
 **Fecha:** 2026-11-03
@@ -10,17 +12,13 @@
 
 ## 1. Propósito, límites e invariantes
 
-La solución usa NestJS como única puerta de entrada a los datos y a los proveedores externos. PostgreSQL 16 con PostGIS es la fuente de verdad transaccional. Redis coordina caché, límites y trabajos asíncronos, pero nunca es la fuente de verdad. S3 conserva archivos privados. Twilio Verify se usa para OTP y Firebase Cloud Messaging (FCM) para notificaciones push.
+La solución usa NestJS como única puerta de entrada a los datos y a los proveedores externos. PostgreSQL 16 con PostGIS es la fuente de verdad transaccional. Redis coordina caché, límites y trabajos asíncronos, pero nunca es la fuente de verdad. El almacenamiento de objetos conserva archivos privados aportados por el usuario. Twilio Verify se usa para OTP y Firebase Cloud Messaging (FCM) para notificaciones push.
 
 Invariantes del producto:
 
 - El usuario final no paga por utilizar la aplicación. No existen pagos, suscripciones ni compras internas para conductores.
-- Los únicos cobros previstos son B2B a talleres, mecánicos y proveedores por publicidad, inicialmente mediante transferencia y comprobante.
-- Un precio de servicio publicado al conductor es estimado, debe incluir mínimo y máximo, y toda respuesta que lo presente debe incluir literalmente: **“Precio estimado. El pago se realiza directamente al taller o al proveedor cuando se presta el servicio.”**
-- Los contenidos publicitarios pagados se entregan con `patrocinado: true`. La publicidad no modifica puntuaciones, reseñas ni orden orgánico fuera de los espacios publicitarios identificados.
 - Se almacenan instantes en UTC (`timestamptz`) y las reglas de calendario/notificación se interpretan en `America/Managua`.
 - La moneda canónica es USD. El equivalente NIO es informativo y debe acompañarse de la tasa y fecha utilizadas.
-- Las solicitudes de auxilio exigen una referencia de dirección en texto, por ejemplo “de la rotonda, 2 cuadras al lago”. No se inventan números de emergencia.
 - Las decisiones de tratamiento de datos personales se implementan con consentimiento versionado, IP/User-Agent cifrados cuando se registran, exportación y flujo de eliminación. Cualquier interpretación legal de la Ley 787 queda **“validar con abogado local”**.
 - Los catálogos públicos usan versión/ETag; el cliente consulta `GET /api/v1/catalogs/status` para detectar cambios. Los números de emergencia solo se muestran después de verificación administrativa con fuente documentada; no se inventan ni se publican registros pendientes.
 - El cliente móvil futuro no tendrá credenciales de PostgreSQL, Redis, AWS ni FCM server. Solo consumirá la API y utilizará URLs firmadas de S3 emitidas por la API.
