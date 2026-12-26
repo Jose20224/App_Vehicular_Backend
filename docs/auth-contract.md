@@ -150,7 +150,7 @@ Crea una cuenta de conductor sin requerir teléfono. Request:
 
 Ambas rutas crean/actualizan el dispositivo y emiten el mismo par de tokens. No requieren `phone` ni OTP.
 
-**Bloqueo antes de piloto externo:** el código actual marca `email_verified_at` durante el registro sin enviar un desafío al buzón. El login email/password funciona, pero la propiedad del correo no está comprobada. No usar esa marca como prueba de titularidad, recuperación o seguridad; implementar confirmación real por email antes de invitar usuarios externos.
+**Bloqueos antes de piloto externo:** el código actual marca `email_verified_at` durante el registro sin enviar un desafío al buzón. El login email/password funciona, pero la propiedad del correo no está comprobada. Tampoco existe un endpoint de recuperación/restablecimiento de contraseña por correo. No usar la marca como prueba de titularidad o recuperación; implementar confirmación del correo y recuperación con tokens aleatorios de un solo uso, hash en base de datos, caducidad, límites y revocación de sesiones antes de invitar usuarios externos.
 
 El acceso con Google está deshabilitado hasta validar un ID token real en el servidor. No se debe volver a aceptar un `google_id` fabricado por el cliente.
 
