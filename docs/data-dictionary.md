@@ -117,20 +117,20 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Campo | Tipo | Reglas/uso |
 |---|---|---|
 | `id` | `uuid` | PK; generado por servidor al completar alta/verificación OTP. |
-| `phone_ciphertext` | `bytea` | Teléfono de cuenta cifrado AES-256-GCM; se descifra solo en memoria para Twilio Verify. |
-| `phone_nonce` / `phone_tag` | `bytea` | Nonce/tag GCM. |
-| `phone_encrypted_dek` | `bytea` | Data key cifrada por KMS. |
-| `phone_key_version` | `varchar(100)` | Versión/identificador KMS. |
-| `phone_hmac` | `bytea` | Índice ciego del teléfono normalizado E.164 para lookup/unicidad sin texto claro. |
-| `phone_hmac_key_version` | `varchar(100)` | Versión de la clave HMAC independiente. |
+| `phone_ciphertext` | `bytea NULL` | Teléfono de cuenta cifrado AES-256-GCM; se descifra solo en memoria para Twilio Verify. |
+| `phone_nonce` / `phone_tag` | `bytea NULL` | Nonce/tag GCM. |
+| `phone_encrypted_dek` | `bytea NULL` | Data key cifrada por KMS. |
+| `phone_key_version` | `varchar(100) NULL` | Versión/identificador KMS. |
+| `phone_hmac` | `bytea NULL` | Índice ciego del teléfono normalizado E.164 para lookup/unicidad sin texto claro. |
+| `phone_hmac_key_version` | `varchar(100) NULL` | Versión de la clave HMAC independiente. |
 | `display_name` | `varchar(120)` | Obligatorio después de completar perfil. |
-| `email_ciphertext` | `bytea NULL` | Email cifrado si se recopila; en B1 no se verifica y no sirve para recuperación/autenticación. |
+| `email_ciphertext` | `bytea NULL` | Email cifrado cuando la cuenta utiliza identidad por correo. La autenticación email/password existe; la verificación real de la dirección sigue pendiente de implementar. |
 | `email_nonce` / `email_tag` | `bytea NULL` | Nonce/tag GCM. |
 | `email_encrypted_dek` | `bytea NULL` | Data key cifrada. |
 | `email_key_version` | `varchar(100) NULL` | Versión KMS. |
 | `email_hmac` | `bytea NULL` | Índice ciego de email normalizado para igualdad/unicidad. |
 | `email_hmac_key_version` | `varchar(100) NULL` | Versión de la clave HMAC independiente. |
-| `role` | `user_role` | Uno de `user`, `workshop_owner`, `provider_owner`, `admin`. Una cuenta puede requerir más de una capacidad en el futuro; por ahora el enum es el rol primario acordado. |
+| `role` | `user_role` | El producto móvil crea titulares con rol `user`; `admin` se reserva a operaciones del backend. Los valores heredados `workshop_owner` y `provider_owner` se conservan en el enum histórico, pero no se asignan ni tienen rutas activas en la app actual. |
 | `status` | `user_status` | `pending_verification`, `active`, `suspended`, `deletion_pending`, `deleted`. |
 | `phone_verified_at` | `timestamptz NULL` | Momento de verificación confirmado por el proveedor. |
 | `last_login_at` | `timestamptz NULL` | Último acceso exitoso. |
@@ -139,10 +139,10 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `deleted_at` | `timestamptz NULL` | Soft delete; no borrar físicamente desde endpoint ordinario. |
 | `sync_version` | `bigint` | Trigger de perfil instalado en B5S; cambia solo cuando se modifica `display_name`, email cifrado/HMAC, estado o eliminación. |
 
-**Constraints:** `phone_ciphertext` y toda su metadata obligatorios; HMAC obligatorio; `role` y `status` restringidos; nombre no vacío si status active. El teléfono en claro no se persiste.
-**Índices:** `UNIQUE(phone_hmac) WHERE deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
+**Constraints:** los campos `phone_*` son opcionales y deben estar completos como conjunto o ser todos NULL; lo mismo aplica al conjunto cifrado/HMAC de email. Para una cuenta `active` o `suspended`, la identidad debe cumplir la regla XOR de la migración `20261227110000_users_active_verified_identity`: teléfono con su metadata completa, o email cifrado/HMAC completo con `email_verified_at` presente. `role` y `status` están restringidos; nombre no vacío si status active. El teléfono y email en claro no se persisten.
+**Índices:** `UNIQUE(phone_hmac) WHERE phone_hmac IS NOT NULL AND deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
 **Reglas sync B5S:** `id` sigue siendo UUID asignado por el servicio de identidad; el cliente usa ese mismo ID al editar `profile`. `/sync/push` admite solo `display_name` y `email`. `phone_*`, `role`, `status`, OTP, sesiones y dispositivos nunca son editables desde sync. El trigger `users_profile_sync_metadata` solo incrementa `sync_version` si cambia la proyección, el estado de cuenta o `deleted_at`; actualizaciones de login/OTP no producen una versión de perfil.
-**Relaciones:** 1:N con vehículos, tokens, consentimientos, contactos, recordatorios y solicitudes; 1:0..1 o 1:N con perfil de taller/proveedor según tabla.
+**Relaciones:** 1:N con vehículos, tokens, consentimientos, contactos y recordatorios. Las relaciones con talleres/proveedores son históricas y no están activas en la aplicación móvil.
 
 ### 3.2 `RefreshToken` — `refresh_tokens`
 
