@@ -20,7 +20,6 @@ import { isUuidV7 } from '../../common/uuid-v7';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { FieldCryptoService } from '../../security/field-crypto.service';
 import { RemindersService } from '../reminders/reminders.service';
-import { AssistanceQueueService } from '../providers/assistance-queue.service';
 import { AssistanceRateLimitService } from '../providers/assistance-rate-limit.service';
 import type { SyncBootstrapQueryDto, SyncPullQueryDto, SyncStatusQueryDto } from './dto/sync-query.dto';
 import type { PushSyncDto, SyncMutationDto } from './dto/push-sync.dto';
@@ -59,24 +58,23 @@ type CursorPayload = {
 type BootstrapTokenPayload = { v: 1; kind: 'bootstrap'; userId: string; deviceId: string; bootstrapId: string; entityIndex: number; afterId: string | null; exp: number };
 
 const CHANNEL_TO_ENTITIES: Record<SyncChannel, SyncEntity[]> = {
-  all: ['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'assistance_request', 'reminder'],
+  all: ['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'reminder'],
   profile: ['profile'],
   vehicles: ['vehicle'],
   documents: ['vehicle_document'],
   policies: ['insurance_policy'],
   notification_preferences: ['notification_preference'],
   emergency_contacts: ['emergency_contact'],
-  assistance_requests: ['assistance_request'],
   reminders: ['reminder'],
 };
 const BOOTSTRAP_ENTITIES: SyncEntity[] = [
   'profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference',
-  'emergency_contact', 'assistance_request', 'reminder',
+  'emergency_contact', 'reminder',
 ];
 const ENTITY_DATA_KEY: Record<SyncEntity, string> = {
   profile: 'profile', vehicle: 'vehicles', vehicle_document: 'vehicle_documents',
   insurance_policy: 'insurance_policies', notification_preference: 'notification_preferences',
-  emergency_contact: 'emergency_contacts', assistance_request: 'assistance_requests', reminder: 'reminders',
+  emergency_contact: 'emergency_contacts', reminder: 'reminders',
 };
 const OVERLAP_VERSIONS = 5_000n;
 const CURSOR_VALIDITY_DAYS = 90;
@@ -98,7 +96,6 @@ export class SyncService {
     private readonly crypto: FieldCryptoService,
     private readonly reminders: RemindersService,
     private readonly config: AppConfigService,
-    private readonly assistanceQueue: AssistanceQueueService,
     private readonly assistanceRateLimit: AssistanceRateLimitService,
   ) {}
 
@@ -201,7 +198,7 @@ export class SyncService {
 
     const data: Record<string, unknown[]> = {
       profile: [], vehicles: [], vehicle_documents: [], insurance_policies: [],
-      notification_preferences: [], emergency_contacts: [], assistance_requests: [], reminders: [],
+      notification_preferences: [], emergency_contacts: [], reminders: [],
     };
     let remaining = limit;
     let nextEntityIndex = entityIndex;
@@ -372,12 +369,6 @@ export class SyncService {
       } else {
         result = await this.processMutation(user.id, body.device_id, mutation);
       }
-      // La mutación queda confirmada en PostgreSQL antes de encolar; el worker valida
-      // de nuevo el estado para evitar notificar cambios cancelados o ya procesados.
-      if (mutation.entity === 'assistance_request' && mutation.operation === 'upsert'
-        && result.status === 'applied' && result.server_data?.status === 'created') {
-        await this.assistanceQueue.enqueueRequest(mutation.id);
-      }
       priorResults.set(mutation.mutation_id, result);
       results.push(result);
     }
@@ -406,7 +397,6 @@ export class SyncService {
         UNION ALL SELECT sync_version FROM public.insurance_policies WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.notification_preferences WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.emergency_contacts WHERE user_id = ${userId}::uuid
-        UNION ALL SELECT sync_version FROM public.assistance_requests WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.reminders WHERE user_id = ${userId}::uuid
       ) AS versions
     `);
@@ -828,7 +818,7 @@ export class SyncService {
     if (mutation.entity !== 'profile' && !isUuidV7(mutation.id)) {
       throw new BadRequestException({ code: 'ID_INVALID', message: 'Las entidades offline requieren UUID v7.', details: {} });
     }
-    if (!['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'assistance_request'].includes(mutation.entity)) {
+    if (!['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact'].includes(mutation.entity)) {
       throw new UnprocessableEntityException({ code: 'ENTITY_NOT_SYNCABLE', message: 'La entidad no admite escritura mediante sincronización offline.', details: {} });
     }
 
