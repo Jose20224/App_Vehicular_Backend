@@ -1,8 +1,10 @@
 # Contrato de documentos y pólizas — B3
 
+> La licencia de conducir es un documento personal y debe implementarse en una entidad separada (`user_documents`) vinculada a `users`, no a `vehicles`. Ver [personal-documents-scope.md](personal-documents-scope.md).
+
 ## Entidades
 
-- `VehicleDocument`: sync-ready, UUID v7 del cliente, propietario y vehículo obligatorios, tipo `poliza|circulacion|revision|licencia|otro`, título, emisor, vigencias, `file_status`, metadatos S3 privados, timestamps, tombstone y `sync_version` por trigger.
+- `VehicleDocument`: sync-ready, UUID v7 del cliente, propietario y vehículo obligatorios, tipo `poliza|circulacion|revision|otro`; `licencia` es un valor legado y no se permite en nuevas altas porque pertenece al titular, título, emisor, vigencias, `file_status`, metadatos S3 privados, timestamps, tombstone y `sync_version` por trigger.
 - `InsurancePolicy`: sync-ready, UUID v7, vehículo/propietario, aseguradora de catálogo XOR nombre libre, número cifrado, vigencia, deducible/prima numeric, moneda USD/NIO, teléfono de siniestros cifrado, estado `active|archived`, referencia de renovación, timestamps y `sync_version`.
 - `Insurer`: catálogo solo lectura con ETag y versión.
 
