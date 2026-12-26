@@ -8,9 +8,9 @@ export class CreateVehicleDocumentDto {
   @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
   id!: string;
 
-  @ApiProperty({ enum: ['poliza', 'circulacion', 'revision', 'licencia', 'otro'] })
-  @IsIn(['poliza', 'circulacion', 'revision', 'licencia', 'otro'], { message: 'El tipo de documento no es válido.' })
-  document_type!: 'poliza' | 'circulacion' | 'revision' | 'licencia' | 'otro';
+  @ApiProperty({ enum: ['poliza', 'circulacion', 'revision', 'otro'] })
+  @IsIn(['poliza', 'circulacion', 'revision', 'otro'], { message: 'El tipo de documento no es válido. La licencia de conducir se registrará como documento personal.' })
+  document_type!: 'poliza' | 'circulacion' | 'revision' | 'otro';
 
   @ApiProperty({ example: 'Circulación 2026' })
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
