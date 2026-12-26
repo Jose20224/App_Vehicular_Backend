@@ -51,14 +51,6 @@ export function Dashboard() {
           <Icon name="car" />
           <span>Agregar vehículo</span>
         </Link>
-        <Link to="/talleres">
-          <Icon name="search" />
-          <span>Buscar taller</span>
-        </Link>
-        <Link to="/asistencia">
-          <Icon name="help" />
-          <span>Pedir auxilio</span>
-        </Link>
       </div>
       <div className="section-heading">
         <h2>Mis vehículos</h2>
