@@ -117,7 +117,7 @@ describe('GET /health (PostGIS + Redis mediante Testcontainers)', () => {
 
     // A fresh container has no application schema. Startup hooks (including
     // reminders) query domain tables during app.init(), so migrate first.
-    const backendRoot = resolve(__dirname, '../..');
+    const backendRoot = resolve(process.cwd());
     execFileSync(process.execPath, [resolve(backendRoot, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
       cwd: backendRoot,
       env: { ...process.env, NODE_ENV: 'test', DATABASE_MIGRATION_URL: migrationUrl },
