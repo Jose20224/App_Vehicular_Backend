@@ -2,13 +2,13 @@
 
 La aplicación activa se ejecuta en Android/iOS mediante React + Capacitor. El navegador solo se utiliza para desarrollo y previsualización; no existe un portal web de talleres, mecánicos o proveedores dentro de este alcance.
 
-Todas las rutas, salvo las marcadas públicas, requieren `Authorization: Bearer <access_token>`. La cuenta de la app representa a un conductor/propietario con rol `user`.
+Todas las rutas, salvo las marcadas públicas, requieren `Authorization: Bearer <access_token>`. La cuenta de la app representa a un conductor/propietario con rol `user`. El correo/contraseña es el acceso principal; el OTP por teléfono es alternativo y no debe exigirse a quien utiliza correo. El acceso con Google está deshabilitado hasta validar un ID token real en el servidor.
 
 ## Pantallas móviles y rutas
 
 | Pantalla | Rutas principales |
 |---|---|
-| Ingreso y cuenta | `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/refresh`, `POST /auth/logout`, `GET/PATCH /me`, `GET /me/export`, `DELETE /me` |
+| Ingreso y cuenta | `POST /auth/email/register`, `POST /auth/email/login`, `POST /auth/otp/request` y `POST /auth/otp/verify` (alternativa por teléfono), `POST /auth/refresh`, `POST /auth/logout`, `GET/PATCH /me`, `GET /me/export`, `DELETE /me` |
 | Inicio y vehículos | `GET/POST /vehicles`, `GET/PATCH/DELETE /vehicles/:id`, `GET /vehicles/:id/summary`, `POST /vehicles/:id/photo/upload-url`, `POST /vehicles/:id/photo/confirm` |
 | Documentos | `GET/POST /vehicles/:vehicleId/documents`, `GET /documents/:id`, `POST /documents/:id/upload-url`, `POST /documents/:id/confirm`, `POST /documents/:id/download-url` |
 | Pólizas | `GET/POST /vehicles/:vehicleId/policies` y consulta de detalle según la póliza asociada al vehículo |
