@@ -67,7 +67,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 
 | Dominio | Entidad / tabla | Acceso cliente | Sync |
 |---|---|---|---|
-| Identidad | `User` / `users` | Perfil propio; identidad administrada por servidor | Sí, solo proyección de perfil (`display_name`, `email`); ID/rol/teléfono/estado server-managed |
+| Identidad | `User` / `users` | Perfil propio; identidad administrada por servidor | Sí, solo `display_name`; email/ID/rol/teléfono/estado son server-managed |
 | Identidad | `RefreshToken` / `refresh_tokens` | Nunca se expone | No, secreto operativo |
 | Identidad | `DeviceToken` / `device_tokens` | Gestión indirecta por endpoint de dispositivo; token nunca se devuelve | No, registro operativo |
 | Identidad | `ConsentLog` / `consent_logs` | Evidencia interna; incluida en exportación propia | No, auditoría append-only del servidor |
@@ -137,7 +137,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `created_at` | `timestamptz` | UTC, default servidor. |
 | `updated_at` | `timestamptz` | UTC. |
 | `deleted_at` | `timestamptz NULL` | Soft delete; no borrar físicamente desde endpoint ordinario. |
-| `sync_version` | `bigint` | Trigger de perfil instalado en B5S; cambia solo cuando se modifica `display_name`, email cifrado/HMAC, estado o eliminación. |
+| `sync_version` | `bigint` | Trigger de perfil instalado en B5S; cambia cuando se modifica `display_name`, el estado o la eliminación. El email se establece en el flujo de identidad y no es editable desde perfil/sync. |
 
 **Constraints:** los campos `phone_*` son opcionales y deben estar completos como conjunto o ser todos NULL; lo mismo aplica al conjunto cifrado/HMAC de email. Para una cuenta `active` o `suspended`, la identidad debe cumplir la regla XOR de la migración `20261227110000_users_active_verified_identity`: teléfono con su metadata completa, o email cifrado/HMAC completo con `email_verified_at` presente. `role` y `status` están restringidos; nombre no vacío si status active. El teléfono y email en claro no se persisten.
 **Índices:** `UNIQUE(phone_hmac) WHERE phone_hmac IS NOT NULL AND deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
