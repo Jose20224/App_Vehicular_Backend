@@ -4,6 +4,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { IsInt, Min } from 'class-validator';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 import { Client } from 'pg';
 import request from 'supertest';
 import { GenericContainer, Wait } from 'testcontainers';
@@ -112,7 +117,7 @@ describe('GET /health (PostGIS + Redis mediante Testcontainers)', () => {
 
     // A fresh container has no application schema. Startup hooks (including
     // reminders) query domain tables during app.init(), so migrate first.
-    const backendRoot = resolve(__dirname, '../..');
+    const backendRoot = resolve(process.cwd());
     execFileSync(process.execPath, [resolve(backendRoot, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
       cwd: backendRoot,
       env: { ...process.env, NODE_ENV: 'test', DATABASE_MIGRATION_URL: migrationUrl },

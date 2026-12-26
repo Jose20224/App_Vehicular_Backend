@@ -1,3 +1,5 @@
+import { jest } from '@jest/globals';
+import { jest } from '@jest/globals';
 import { BadRequestException, HttpStatus } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
 import { HttpExceptionFilter } from '../../src/common/filters/http-exception.filter';

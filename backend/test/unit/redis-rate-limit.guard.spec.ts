@@ -1,3 +1,5 @@
+import { jest } from '@jest/globals';
+import { jest } from '@jest/globals';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { TooManyRequestsException } from '../../src/common/exceptions/too-many-requests.exception';
 import type { ExecutionContext } from '@nestjs/common';
