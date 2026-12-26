@@ -37,9 +37,9 @@ export function Welcome() {
       </div>
       <div className="feature-list">
         {[
-          ['shield', 'Documentos y pólizas', 'Tus fechas importantes, siempre a mano.'],
-          ['workshop', 'Talleres cerca de ti', 'Encuentra y contacta negocios verificados.'],
-          ['help', 'Ayuda en carretera', 'Solicita asistencia cuando la necesites.'],
+          ['car', 'Tus vehículos', 'Mantén los datos de tus vehículos organizados.'],
+          ['document', 'Documentos y pólizas', 'Guarda licencias, circulación, revisión y seguros.'],
+          ['bell', 'Vencimientos y recordatorios', 'Recibe avisos para mantener tus documentos al día.'],
         ].map(([icon, title, subtitle]) => (
           <div className="row" key={title}>
             <span className="tile-icon">
