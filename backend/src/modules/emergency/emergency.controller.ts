@@ -3,7 +3,6 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiOperation, ApiTags } from '@nestj
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CreateEmergencyContactDto } from './dto/create-emergency-contact.dto';
 import { UpdateEmergencyContactDto } from './dto/update-emergency-contact.dto';
-import { ShareEmergencyMessageDto } from './dto/share-emergency-message.dto';
 import { EmergencyService } from './emergency.service';
 
 @ApiTags('Emergencias y contactos')
@@ -35,10 +34,4 @@ export class EmergencyController {
   @ApiOperation({ summary: 'Borrar lógicamente un contacto y purgar su teléfono cifrado.' })
   delete(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) { return this.emergency.deleteContact(user.id, id); }
 
-  @Post('emergency/share-message')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Generar texto y enlace WhatsApp con coordenadas, referencia, vehículo y teléfono de cuenta.' })
-  shareMessage(@CurrentUser() user: AuthenticatedUser, @Body() dto: ShareEmergencyMessageDto) {
-    return this.emergency.createShareMessage(user, dto);
-  }
 }
