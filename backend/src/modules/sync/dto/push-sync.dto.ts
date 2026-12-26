@@ -8,7 +8,7 @@ export class SyncMutationDto {
   @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) mutation_id!: string;
   @IsString() @IsIn([
     'profile', 'vehicle', 'vehicle_document', 'insurance_policy',
-    'notification_preference', 'emergency_contact', 'assistance_request',
+    'notification_preference', 'emergency_contact',
     'reminder', 'notification_log', 'insurer', 'emergency_number', 'service_type',
     'specialty', 'department', 'municipality', 'vehicle_brand', 'vehicle_model',
     'workshop', 'workshop_specialty', 'workshop_photo', 'service_offering', 'assistance_provider',
