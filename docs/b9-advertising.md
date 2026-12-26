@@ -1,4 +1,4 @@
-> **Estado actual:** fase comercial diferida. Las campañas patrocinadas, planes y anuncios están deshabilitados durante el MVP gratuito. El código y la migración se conservan para una decisión comercial futura. Configuración: `MONETIZATION_ENABLED=false` (valor predeterminado). No se cobra por crear o mantener una ficha estándar ni por aparecer en el directorio orgánico.
+> **Estado actual:** fuera del alcance de la app móvil del conductor. `AdsModule` no está montado en `AppModule`; por tanto, las rutas `/ads/*` no están disponibles en la API activa. El código y la migración se conservan como referencia futura. `MONETIZATION_ENABLED=false` permanece como valor predeterminado para una eventual fase comercial. No se cobra ni se almacenan datos publicitarios en esta etapa.
 
 # Fase B9: publicidad y planes
 
