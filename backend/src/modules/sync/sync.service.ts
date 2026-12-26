@@ -697,7 +697,7 @@ export class SyncService {
     const payloadHash = this.hashPayload(mutation);
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${mutation.mutation_id}`}, 0))`);
+        await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${mutation.mutation_id}`}, 0))::text AS lock_result`);
         await this.assertDeviceInTransaction(tx, userId, deviceId);
         const prior = await tx.processedMutation.findUnique({ where: { userId_mutationId: { userId, mutationId: mutation.mutation_id } } });
         if (prior) {
@@ -739,7 +739,7 @@ export class SyncService {
   ): Promise<MutationResult> {
     const payloadHash = this.hashPayload(mutation);
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${mutation.mutation_id}`}, 0))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${mutation.mutation_id}`}, 0))::text AS lock_result`);
       await this.assertDeviceInTransaction(tx, userId, deviceId);
       const prior = await tx.processedMutation.findUnique({ where: { userId_mutationId: { userId, mutationId: mutation.mutation_id } } });
       if (prior) {
@@ -1068,7 +1068,7 @@ export class SyncService {
     }
 
     if (!existing) {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
       const count = await tx.vehicle.count({ where: { userId, deletedAt: null } });
       if (count >= this.config.value.maxVehiclesPerUser) throw new ConflictException({ code: 'VEHICLE_LIMIT_REACHED', message: 'Se alcanzó el máximo de vehículos activos de la cuenta.', details: { maximum: this.config.value.maxVehiclesPerUser } });
       const row = await tx.vehicle.create({ data: {
@@ -1301,7 +1301,7 @@ export class SyncService {
     const data = mutation.data ?? {};
     this.assertAllowedKeys(data, ['enabled_offsets', 'preferred_time', 'push_enabled', 'local_enabled', 'in_app_enabled']);
     if (mutation.operation === 'delete') throw new UnprocessableEntityException({ code: 'ENTITY_NOT_SYNCABLE', message: 'La preferencia única de notificaciones no se elimina desde sync/push.', details: {} });
-    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
     const existing = await tx.notificationPreference.findFirst({ where: { userId, category: 'document_expiry', deletedAt: null } });
     if (existing && existing.id !== mutation.id) throw new ConflictException({ code: 'RESOURCE_NOT_OWNED', message: 'El identificador no corresponde a las preferencias activas de la cuenta.', details: {} });
     if (existing && await this.checkLww(existing, clientTime)) return { row: existing, conflict: true };
@@ -1338,7 +1338,7 @@ export class SyncService {
     tx: Prisma.TransactionClient, userId: string, mutation: SyncMutationDto, clientTime: Date,
   ): Promise<{ row: EmergencyContactRow; conflict: boolean }> {
     const data = mutation.data ?? {};
-    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
     const existing = await this.conflictOrOwned(tx, 'emergency_contact', mutation.id, userId);
     if (mutation.operation === 'delete') {
       if (!existing) throw new NotFoundException({ code: 'RESOURCE_NOT_FOUND', message: 'No se encontró el contacto de emergencia.', details: {} });
@@ -1421,7 +1421,7 @@ export class SyncService {
     if (!existing || vehicleId !== existing.vehicleId) {
       // Evita duplicar una solicitud activa por vehículo (o por cuenta cuando no se indicó vehículo).
       // El índice parcial en PostgreSQL constituye la última barrera ante escrituras concurrentes.
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
       const duplicate = await tx.assistanceRequest.findFirst({
         where: {
           userId, vehicleId, deletedAt: null, status: { in: ACTIVE_ASSISTANCE_STATES },

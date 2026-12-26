@@ -95,7 +95,7 @@ export class RemindersService {
       });
       for (const doc of documents) {
         await this.prisma.$transaction(async (tx) => {
-          await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${doc.id}, 0))`);
+          await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${doc.id}, 0))::text AS lock_result`);
           const active = await tx.reminder.count({ where: { userId: doc.userId, vehicleDocumentId: doc.id, status: { in: ['scheduled', 'processing'] }, deletedAt: null } });
           if (active === 0) await this.regenerateForDocument(tx, doc.userId, doc.id);
         });

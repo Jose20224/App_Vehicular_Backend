@@ -9,7 +9,7 @@ export class AssistanceRateLimitService {
 
   async assertWithinLimit(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     // Serializa únicamente las altas de esta cuenta para que solicitudes concurrentes no superen el límite.
-    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 7))`);
+    await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 7))::text AS lock_result`);
     const since = new Date(Date.now() - 60 * 60 * 1000);
     const count = await tx.assistanceRequest.count({ where: { userId, createdAt: { gte: since } } });
     const maximum = this.config.value.assistanceRequestMaxPerHour;

@@ -60,7 +60,7 @@ export class VehiclesService {
         // Serializa los registros de vehículos por cuenta. Evita superar el límite
         // configurable cuando dos solicitudes llegan simultáneamente.
         await tx.$queryRaw(Prisma.sql`
-          SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))
+          SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result
         `);
 
         const existing = await tx.vehicle.findUnique({ where: { id: dto.id }, include: VEHICLE_INCLUDE });
