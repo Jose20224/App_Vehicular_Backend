@@ -402,7 +402,7 @@ export class ProvidersService {
       await this.rateLimit.assertWithinLimit(tx, userId);
       // La misma barrera de concurrencia usada por B5S evita violar el índice único
       // de solicitudes activas tanto desde /assistance-requests como desde /sync/push.
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
       const duplicate = await tx.assistanceRequest.findFirst({ where: {
         userId, vehicleId: dto.vehicle_id ?? null, deletedAt: null,
         status: { in: ['created', 'sent', 'accepted', 'en_camino'] },
