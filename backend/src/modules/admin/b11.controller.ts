@@ -4,7 +4,7 @@ import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/cur
 import { Roles } from '../../common/decorators/roles.decorator';
 import { PrismaService } from '../../database/prisma.service';
 import { B11BackofficeService } from './b11-backoffice.service';
-import { CatalogActiveDto, BulkEmergencyCsvDto, ReviewBusinessClaimDto } from './b11.dto';
+import { CatalogActiveDto, BulkEmergencyCsvDto, ReviewBusinessClaimDto, GrantBusinessRoleDto } from './b11.dto';
 
 @ApiTags('Backoffice B11')
 @ApiBearerAuth()
@@ -13,6 +13,14 @@ import { CatalogActiveDto, BulkEmergencyCsvDto, ReviewBusinessClaimDto } from '.
 export class B11AdminController {
   constructor(private readonly service: B11BackofficeService, private readonly prisma: PrismaService) {}
 
+  @Patch('users/:id/business-role')
+  assignBusinessRole(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param('id') userId: string,
+    @Body() dto: GrantBusinessRoleDto,
+  ) {
+    return this.service.grantBusinessRole(admin.id, userId, dto.role);
+  }
   @Get('dashboard') dashboard() { return this.service.dashboard(); }
   @Post('imports/emergency-numbers-csv') importEmergency(@CurrentUser() user: AuthenticatedUser, @Body() dto: BulkEmergencyCsvDto) { return this.service.importEmergencyCsv(user.id, dto.csv); }
   @Get('business-claims') claims(@Query('status') status?: string) { return this.service.listClaims(status); }
