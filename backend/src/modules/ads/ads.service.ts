@@ -92,8 +92,8 @@ export class AdsService {
       if (!campaign) throw this.notFound();
       if (campaign.status === AdCampaignStatus.pending_payment) return this.serializeCampaign(campaign);
       if (campaign.status !== AdCampaignStatus.draft) throw this.invalidTransition(campaign.status, AdCampaignStatus.pending_payment);
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-slot:' + campaign.adSlotId}, 9))`);
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-slot-department:' + campaign.adSlotId + ':' + campaign.departmentId}, 9))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-slot:' + campaign.adSlotId}, 9))::text AS lock_result`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-slot-department:' + campaign.adSlotId + ':' + campaign.departmentId}, 9))::text AS lock_result`);
       const [slot, total, department] = await Promise.all([
         tx.adSlot.findUniqueOrThrow({ where: { id: campaign.adSlotId } }),
         tx.adCampaign.count({ where: { adSlotId: campaign.adSlotId, status: { in: RESERVED_CAMPAIGN_STATUSES }, endsAt: { gt: new Date() } } }),
@@ -155,7 +155,7 @@ export class AdsService {
   async serve(query: ServeAdsQueryDto): Promise<Record<string, unknown>> {
     const now = new Date();
     const campaigns = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-rotate:' + query.slot_code + ':' + query.department_id}, 9))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'ad-rotate:' + query.slot_code + ':' + query.department_id}, 9))::text AS lock_result`);
       const selected = await tx.adCampaign.findMany({ where: { status: AdCampaignStatus.active, sponsored: true, paymentConfirmedAt: { not: null },
         startsAt: { lte: now }, endsAt: { gt: now }, departmentId: query.department_id,
         ...(query.municipality_id ? { AND: [{ OR: [{ municipalityId: query.municipality_id }, { municipalityId: null }] }] } : {}), slot: { code: query.slot_code, isActive: true },
@@ -200,7 +200,7 @@ export class AdsService {
       paymentConfirmedAt: { not: null }, startsAt: { lte: now }, endsAt: { gt: now } }, select: { id: true } });
     if (!campaign) throw this.notFound();
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ad-metric:${campaign.id}:${userId}:${dto.event_type}`}, 11))`);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ad-metric:${campaign.id}:${userId}:${dto.event_type}`}, 11))::text AS lock_result`);
       const recent = await tx.adMetric.findFirst({ where: { adCampaignId: campaign.id, userId, eventType: dto.event_type,
         createdAt: { gte: new Date(now.getTime() - METRIC_WINDOW_MS) } }, select: { id: true } });
       if (recent) return { recorded: true, duplicate: true, event_type: dto.event_type };
