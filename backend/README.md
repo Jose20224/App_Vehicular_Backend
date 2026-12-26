@@ -1,4 +1,4 @@
-# Vehicular Assistance API
+# Vehicle Management API
 
 > La API ahora está en `backend/`. Los comandos npm de este documento se ejecutan desde esta carpeta. Para infraestructura y arranque del proyecto completo, consultar [el README principal](../README.md). Los contratos compartidos están en [../docs](../docs/README.md).
 
@@ -20,7 +20,10 @@ La autenticación por correo o Google no debe exigir un teléfono personal cuand
 
 Se mantiene Prisma 7. `package.json` aplica un override limitado a `@prisma/config` para instalar `effect@3.22.1`, que corrige [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw). El lockfile conserva esa resolución para `npm ci`. Revisar y retirar el override cuando Prisma incluya una versión corregida directamente. El check `npm audit --audit-level=high` permanece activo; los avisos moderados de otras herramientas requieren una revisión separada antes de actualizar versiones mayores.
 
-## Estado B8
+## Estado B8 (histórico; fuera de alcance activo)
+
+> El módulo de reseñas no está montado en la API activa y no forma parte de la app móvil actual. La descripción siguiente se conserva como referencia histórica; no debe interpretarse como una ruta disponible.
+
 
 B8 implementa reseñas y calificaciones de talleres. Cada usuario puede reseñar el mismo taller una vez cada seis meses; el comentario admite hasta 500 caracteres, toda reseña pasa por moderación administrativa y el filtro básico prioriza expresiones ofensivas. El propietario solo puede responder una vez o reportar reseñas de su taller. Los reportes requieren motivo y se gestionan desde administración.
 
@@ -36,7 +39,10 @@ B8 implementa reseñas y calificaciones de talleres. Cada usuario puede reseñar
 
 **Validación:** la implementación no se ha ejecutado contra PostgreSQL. No se ejecutaron instalación npm, Prisma Generate/Validate, tests, build ni Docker; se mantiene la decisión de reservar la validación integral para el cierre posterior.
 
-## Estado B7
+## Estado B7 (histórico; fuera de alcance activo)
+
+> Los perfiles de proveedores y solicitudes de auxilio no están montados en la API activa. La descripción siguiente se conserva para una posible fase futura; no se aceptan solicitudes por la app ni por sincronización.
+
 
 B7 completa el módulo de proveedores y solicitudes de asistencia en carretera sobre B6/B5S. Incorpora perfiles de proveedores con teléfono y WhatsApp cifrados, cobertura `MultiPolygon` PostGIS con GiST, verificación administrativa, búsqueda por cobertura/servicio/disponibilidad/distancia, paquete offline de emergencia (límite estricto de 99.999 bytes y TTL de siete días en el cliente), historial y solicitudes sincronizables. Las notificaciones se despachan con BullMQ mediante adaptador `mock` o Twilio; los cambios de estado del proveedor se confirman con enlaces hashados de un solo uso y vencimiento. No existe cobro para el conductor.
 
@@ -51,7 +57,10 @@ B7 completa el módulo de proveedores y solicitudes de asistencia en carretera s
 
 **Validación:** la sintaxis TypeScript se revisó estáticamente. No se ejecutaron tests, cobertura, build, migraciones, Docker ni pruebas con PostgreSQL/Redis/Twilio; la instalación npm tampoco pudo completarse por disponibilidad de paquetes.
 
-## Estado B6
+## Estado B6 (histórico; fuera de alcance activo)
+
+> El directorio de talleres y las ofertas de servicio no están montados en la API activa. La descripción siguiente es solo referencia histórica; no hay altas ni consultas de talleres en el producto actual.
+
 
 B6 incorpora el directorio público de talleres, perfiles cifrados, especialidades, fotografías S3, ofertas de servicio, búsqueda PostGIS y métricas de contacto sin datos personales del visitante. La migración es `prisma/migrations/20261113110000_b6_workshop_directory/`.
 
@@ -68,7 +77,7 @@ No se ejecutaron instalaciones, tests, builds, migraciones, Docker ni pruebas de
 B5S incorpora la sincronización offline-first del conductor en NestJS, con bootstrap paginado, pull incremental por canal, push idempotente, resolución LWW, tombstones y sesión de dispositivo. La implementación Flutter/SQLite queda para el proyecto móvil; no se incluye en este backend. El alcance de la fase no incluye sincronización offline B2B para talleres/proveedores.
 
 - Endpoints nuevos: `GET /api/v1/sync/status`, `GET /api/v1/sync/bootstrap`, `GET /api/v1/sync/pull` y `POST /api/v1/sync/push`.
-- `sync_channel_states` mantiene un cursor independiente por dispositivo y canal (`all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `assistance_requests`, `reminders`).
+- `sync_channel_states` mantiene un cursor independiente por dispositivo y canal (`all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `reminders`).
 - `ProcessedMutation` conserva cifrado el resultado idempotente durante al menos 180 días; no se agrega purga automática en esta fase.
 - Cursores y tokens de bootstrap son opacos y firmados; la secuencia `sync_version` nunca se recibe del cliente como cursor.
 - Perfil es una proyección limitada de `User`: solo `display_name` y email no verificado se pueden editar por sync; la identidad sigue siendo server-generated.
