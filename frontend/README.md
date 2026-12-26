@@ -41,7 +41,7 @@ npm run android:open
 
 Compilar y ejecutar desde Android Studio con su SDK/JDK compatibles con Capacitor 8. Revisar `appId` (`ni.registro.app`) antes de publicar. Para iOS se necesita macOS y Xcode: `npm run ios:add`, `npm run ios:sync` y `npx cap open ios`. No se ha compilado ni firmado un APK/IPA en esta entrega.
 
-Agregar los orígenes de la aplicación al `CORS_ORIGINS` del backend: `https://localhost` para Android y `capacitor://localhost` para iOS. Para desarrollo web, `http://localhost:5173`. Los permisos de ubicación Android ya están declarados y se solicitan al usarlos. Las fuentes y los iconos están empaquetados localmente. Los mapas y servicios externos requieren conexión.
+Agregar los orígenes de la aplicación al `CORS_ORIGINS` del backend: `https://localhost` para Android y `capacitor://localhost` para iOS. Para desarrollo web, `http://localhost:5173`. La aplicación no solicita permisos de ubicación en el alcance actual. Si una función futura requiere GPS, se evaluará y documentará por separado. Las fuentes y los iconos están empaquetados localmente.
 
 ## Funciones dentro del alcance móvil
 
