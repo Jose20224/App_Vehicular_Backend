@@ -13,8 +13,12 @@ interface AdminRequest {
 }
 
 const TABLES: Record<string, string> = {
-  'vehicle-brands': 'vehicle_brands', 'vehicle-models': 'vehicle_models', insurers: 'insurers',
-  'service-types': 'service_types', specialties: 'specialties', departments: 'departments', municipalities: 'municipalities',
+  emergency_number: 'emergency_numbers',
+  'vehicle-brands': 'vehicle_brands',
+  'vehicle-models': 'vehicle_models',
+  insurers: 'insurers',
+  departments: 'departments',
+  municipalities: 'municipalities',
 };
 
 @Injectable()
