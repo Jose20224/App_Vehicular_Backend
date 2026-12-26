@@ -80,7 +80,7 @@ B5S incorpora la sincronización offline-first del conductor en NestJS, con boot
 - `sync_channel_states` mantiene un cursor independiente por dispositivo y canal (`all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `reminders`).
 - `ProcessedMutation` conserva cifrado el resultado idempotente durante al menos 180 días; no se agrega purga automática en esta fase.
 - Cursores y tokens de bootstrap son opacos y firmados; la secuencia `sync_version` nunca se recibe del cliente como cursor.
-- Perfil es una proyección limitada de `User`: solo `display_name` y email no verificado se pueden editar por sync; la identidad sigue siendo server-generated.
+- Perfil es una proyección limitada de `User`: solo `display_name` se puede editar por sync; email es de solo lectura hasta contar con verificación real de cambios.
 - `Reminder`, `NotificationLog`, catálogos y `ConsentLog` no admiten escritura móvil. Los recordatorios son pull-only; el historial se consulta en `/api/v1/notifications`.
 - Tamaños máximos: 50 mutaciones, 256 KiB por mutación y 12.5 MiB por lote; bootstrap 24 h y cursores 90 días. La purga física de tombstones/resultados idempotentes y la app Flutter/SQLite quedan fuera de B5S; los cursores vencidos requieren bootstrap nuevo.
 - Solo sincronizan cuentas conductor. La ventana de solapamiento es de 5,000 versiones y reduce, pero no elimina matemáticamente, el riesgo de commits fuera de orden.
@@ -189,12 +189,14 @@ No se versionan `.env` ni secretos. Producción debe inyectar credenciales media
 
 | Método | Ruta | Acceso | Propósito |
 |---|---|---|---|
-| POST | `/api/v1/auth/otp/request` | Público, rate-limited | Solicitar OTP SMS/WhatsApp |
-| POST | `/api/v1/auth/otp/verify` | Público, requiere OTP + consentimiento | Alta/login y emisión JWT ligados a `device_id` |
+| POST | `/api/v1/auth/email/register` | Público, consentimiento obligatorio | Crear cuenta por correo/contraseña sin teléfono |
+| POST | `/api/v1/auth/email/login` | Público | Iniciar sesión por correo/contraseña sin teléfono |
+| POST | `/api/v1/auth/otp/request` | Público, rate-limited | Solicitar OTP SMS/WhatsApp (método alternativo) |
+| POST | `/api/v1/auth/otp/verify` | Público, requiere OTP + consentimiento cuando aplica | Alta/login alternativo por teléfono y emisión JWT ligados a `device_id` |
 | POST | `/api/v1/auth/refresh` | Público, requiere refresh JWT | Rotación de refresh token |
 | POST | `/api/v1/auth/logout` | Público, requiere refresh JWT | Revocar familia y dispositivo |
 | GET | `/api/v1/me` | Bearer | Leer perfil propio |
-| PATCH | `/api/v1/me` | Bearer | Actualizar nombre visible/correo |
+| PATCH | `/api/v1/me` | Bearer | Actualizar solo el nombre visible; el email es de solo lectura hasta verificar cambios |
 | POST | `/api/v1/me/devices` | Bearer | Registrar/rotar token FCM cifrado |
 | GET | `/api/v1/me/export` | Bearer | Exportar identidad, consentimiento y dispositivos disponibles en B1 |
 | DELETE | `/api/v1/me` | Bearer | Eliminar/anonimizar identidad y archivos de prefijos personales |
