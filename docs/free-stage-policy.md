@@ -9,14 +9,15 @@ La aplicación está dirigida únicamente a la persona propietaria o responsable
 - Registro, inicio y cierre de sesión del usuario.
 - Perfil y datos personales básicos del titular de la cuenta.
 - Registro y administración de vehículos propios.
-- Documentos del vehículo: circulación, licencia/documentos asociados, revisión, pólizas y otros documentos admitidos por el catálogo.
+- Documentos del vehículo: circulación, revisión técnica/mecánica, pólizas y otros documentos vinculados al vehículo.
+- Documentos personales del conductor, especialmente licencia de conducir, mediante un registro independiente vinculado a la cuenta (pendiente de implementar).
 - Registro y seguimiento de pólizas de seguro, aseguradora, número de póliza y vigencias.
 - Almacenamiento privado de PDF e imágenes aportados por el propio usuario.
 - Fechas de vencimiento, recordatorios e historial de documentos.
 - Preferencias de notificación y sincronización segura de los datos propios.
 - Contactos personales de emergencia, si el usuario decide registrarlos.
 
-Cada cuenta solo puede consultar y modificar sus propios datos. Los documentos personales y vehiculares se almacenan de forma privada y protegida; la app no crea documentos oficiales ni reemplaza su emisor.
+La licencia de conducir no debe asociarse artificialmente a un vehículo: actualmente se conserva como hallazgo de diseño y se implementará mediante una entidad de documentos personales. Cada cuenta solo puede consultar y modificar sus propios datos. Los documentos personales y vehiculares se almacenan de forma privada y protegida; la app no crea documentos oficiales ni reemplaza su emisor.
 
 ## Fuera del alcance actual
 
