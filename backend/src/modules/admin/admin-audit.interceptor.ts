@@ -61,13 +61,10 @@ export class AdminAuditInterceptor implements NestInterceptor {
 
   private target(path: string, params: Record<string, string>, body: Record<string, unknown>): { type: string; table?: string; id?: string; keyColumn?: 'id' | 'code' } {
     const matches: Array<[RegExp, string, string]> = [
-      [/\/workshops\/([^/]+)\/status$/, 'workshop', 'id'],
-      [/\/assistance-providers\/([^/]+)\/status$/, 'provider', 'id'],
       [/\/admin\/reviews\/([^/]+)\/moderation$/, 'review', 'reviewId'],
       [/\/admin\/reviews\/reports\/([^/]+)$/, 'review_report', 'reportId'],
       [/\/admin\/emergency-numbers\/([^/]+)$/, 'emergency_number', 'id'],
       [/\/ads\/admin\/payments\/([^/]+)\/(?:approve|reject)$/, 'ad_payment', 'id'],
-      [/\/admin\/business-claims\/([^/]+)$/, 'business_claim', 'id'],
     ];
     for (const [pattern, type, param] of matches) {
       const match = path.match(pattern);
