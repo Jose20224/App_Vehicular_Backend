@@ -170,7 +170,7 @@ DATABASE_MIGRATION_URL="postgresql://app_migrator:migrator_dev_only@localhost:54
 
 `test:ci` incluye pruebas de integración con Testcontainers y requiere Docker disponible. `test:migrations` aplica la migración en PostGIS, verifica el trigger global `sync_version`, ejecuta `rollback.sql` y comprueba que los objetos propios de la migración fueron retirados.
 
-Los seeds incorporan el catálogo base de marcas/modelos y los 17 departamentos/regiones y 153 municipios de Nicaragua, además de tipos de servicio y especialidades, de forma idempotente en desarrollo, pruebas y producción. No se agregan teléfonos de emergencia sin verificación documental. Los seeds se ejecutan con `DATABASE_MIGRATION_URL` y el rol `app_migrator`; los catálogos no se modifican con el rol runtime.
+Los seeds de desarrollo/producción incorporan únicamente el catálogo base de marcas/modelos de vehículos y los 17 departamentos/regiones y 153 municipios de Nicaragua. Los catálogos de tipos de servicio y especialidades mecánicas quedan fuera del seeding activo; sus tablas históricas se conservan sin nuevas inserciones. No se agregan teléfonos de emergencia sin verificación documental. Los seeds se ejecutan con `DATABASE_MIGRATION_URL` y el rol `app_migrator`; los catálogos no se modifican con el rol runtime.
 
 ## Variables y secretos
 
@@ -293,11 +293,11 @@ Endpoints B4: `GET /api/v1/reminders/schedule`, `GET/PATCH /api/v1/me/notificati
 
 ## B5 — Catálogos y datos de emergencia
 
-B5 agrega `EmergencyNumber`, `EmergencyContact`, `ServiceType`, `Specialty`, `Department` y `Municipality`. Los catálogos públicos ofrecen versión y ETag, con un endpoint único de estado y caché Redis por versión. El catálogo territorial incluye 15 departamentos, 2 regiones autónomas y 153 municipios; sus códigos son claves internas, no códigos estadísticos oficiales.
+B5 mantiene `EmergencyNumber`, `EmergencyContact`, `Department` y `Municipality` para la información personal de emergencia y administración territorial. `ServiceType` y `Specialty` quedan como tablas históricas de B7/B6, fuera del catálogo móvil activo. Los catálogos activos ofrecen versión y ETag, con un endpoint único de estado y caché Redis por versión. El catálogo territorial incluye 15 departamentos, 2 regiones autónomas y 153 municipios; sus códigos son claves internas, no códigos estadísticos oficiales.
 
 Los números de emergencia son editables por admin (`/admin/emergency-numbers`) y solo aparecen al público cuando `verified=true`, con fuente, fecha y usuario verificador. No se sembraron números telefónicos porque aún no se ha validado una lista oficial para publicar. Los contactos personales se cifran con AAD v2 y se limitan a cinco por usuario.
 
-Endpoints B5: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, CRUD `/api/v1/me/emergency-contacts`, admin CRUD `/api/v1/admin/emergency-numbers` y `POST /api/v1/emergency/share-message`. El último devuelve texto y enlace de WhatsApp con URL de mapa, referencia, vehículo y teléfono de la cuenta; no guarda las coordenadas. Consulta `docs/catalogs-emergency.md` para detalles y fuentes.
+Endpoints activos: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, CRUD `/api/v1/me/emergency-contacts` y admin CRUD `/api/v1/admin/emergency-numbers`. No se expone el endpoint de compartir ubicación ni el flujo de contratación de auxilio. Consulta `docs/catalogs-emergency.md` para detalles y fuentes.
 
 
 ### Revisión urgente posterior a B5
