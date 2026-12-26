@@ -207,7 +207,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     errors.push('CORS_ORIGINS debe contener orígenes explícitos; no se permite * .');
   }
   for (const origin of corsOrigins) {
-    if (!isUrl(origin, ['http:', 'https:'])) {
+    if (!isUrl(origin, ['http:', 'https:', 'capacitor:'])) {
       errors.push('Cada origen de CORS debe ser una URL HTTP o HTTPS válida.');
     }
   }
