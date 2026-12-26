@@ -536,6 +536,16 @@ export class AuthService {
   }
 
   async registerEmail(dto: RegisterEmailDto, request: Request): Promise<Record<string, unknown>> {
+    if (!dto.consent?.accepted) throw new ForbiddenException({
+      code: 'CONSENT_REQUIRED',
+      message: 'Debes aceptar la política de privacidad antes de crear la cuenta.',
+      details: { required_policy_version: this.config.value.consentPolicyVersion },
+    });
+    if (dto.consent.policy_version !== this.config.value.consentPolicyVersion) throw new ForbiddenException({
+      code: 'CONSENT_VERSION_MISMATCH',
+      message: 'La política de privacidad cambió. Actualiza la aplicación y revisa la versión vigente antes de continuar.',
+      details: { required_policy_version: this.config.value.consentPolicyVersion },
+    });
     const email = dto.email.trim().toLowerCase();
     const emailIndex = await this.crypto.blindIndex(email, 'users.email');
     const now = new Date();
@@ -616,8 +626,8 @@ export class AuthService {
           id: generateUuidV7(),
           userId: user.id,
           consentType: 'privacy_policy',
-          policyVersion: dto.consent?.policy_version || this.config.value.consentPolicyVersion,
-          accepted: true,
+          policyVersion: dto.consent.policy_version,
+          accepted: dto.consent.accepted,
           clientCapturedAt: null,
           receivedAt: now,
           source: 'mobile',
