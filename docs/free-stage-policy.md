@@ -1,56 +1,51 @@
-# Etapa gratuita del producto
+# Alcance actual de la aplicación móvil
 
-## Decisión de producto
+## Objetivo
 
-Durante la etapa actual, la aplicación vehicular es gratuita para conductores, talleres, mecánicos y proveedores de asistencia.
+La aplicación está dirigida únicamente a la persona propietaria o responsable de uno o varios vehículos. Es una aplicación móvil para que cada usuario pueda ingresar a su cuenta, guardar y consultar su información personal y mantener ordenados los datos y documentos de sus vehículos.
 
-No se cobra por:
+## Funciones dentro del alcance
 
-- Crear una cuenta de conductor.
-- Iniciar sesión con correo o Google.
-- Registrar y administrar vehículos, documentos, pólizas y recordatorios.
-- Solicitar asistencia desde la aplicación.
-- Crear una ficha estándar de taller o proveedor.
-- Aparecer en el directorio orgánico una vez completada la verificación administrativa.
-- Publicar ofertas de servicios y rangos de precios estimados.
+- Registro, inicio y cierre de sesión del usuario.
+- Perfil y datos personales básicos del titular de la cuenta.
+- Registro y administración de vehículos propios.
+- Documentos del vehículo: circulación, licencia/documentos asociados, revisión, pólizas y otros documentos admitidos por el catálogo.
+- Registro y seguimiento de pólizas de seguro, aseguradora, número de póliza y vigencias.
+- Almacenamiento privado de PDF e imágenes aportados por el propio usuario.
+- Fechas de vencimiento, recordatorios e historial de documentos.
+- Preferencias de notificación y sincronización segura de los datos propios.
+- Contactos personales de emergencia, si el usuario decide registrarlos.
 
-La aplicación no cobra comisión por las reparaciones ni procesa el pago entre conductor y taller/proveedor. Los rangos publicados son estimaciones y el pago del servicio se acuerda directamente entre el conductor y el negocio.
+Cada cuenta solo puede consultar y modificar sus propios datos. Los documentos personales y vehiculares se almacenan de forma privada y protegida; la app no crea documentos oficiales ni reemplaza su emisor.
 
-## Verificación no equivale a pago
+## Fuera del alcance actual
 
-La activación de una ficha pública sigue requiriendo revisión administrativa de los datos, ubicación, cobertura y medios de contacto que correspondan. Esta revisión existe para evitar fichas falsas, duplicadas o inseguras; no es una tarifa ni una suscripción.
+Por ahora la aplicación no administra información de negocios ni de terceros. No se crearán ni mantendrán:
 
-El teléfono personal del conductor no es obligatorio para registrar o iniciar sesión con correo o Google. El teléfono de contacto comercial de un proveedor de asistencia es un dato distinto: se mantiene como requisito de publicación cuando es necesario para que el conductor pueda contactar al proveedor. El perfil de taller admite teléfono, WhatsApp y correo opcionales.
+- Cuentas o roles para mecánicos, talleres, grúas o proveedores.
+- Perfiles comerciales, fichas de negocios, direcciones de talleres, horarios, teléfonos o coberturas de proveedores.
+- Catálogos de ofertas, servicios mecánicos, cotizaciones o precios de talleres.
+- Reclamaciones de propiedad de negocios, verificación de talleres o aprobación de proveedores.
+- Solicitudes de contratación/servicio dirigidas a mecánicos o proveedores.
+- Reseñas, calificaciones o respuestas de talleres.
+- Campañas, anuncios, suscripciones, pagos B2B o facturación comercial.
 
-## Monetización diferida
+La consulta de un taller, la solicitud de una revisión mecánica o la contratación de un servicio podrán evaluarse como funciones futuras. No deben condicionar ni ampliar el flujo actual de registro, vehículos y documentos.
 
-B9 (campañas patrocinadas) y B10 (pagos/facturación de anunciantes) quedan implementadas en el repositorio como código y esquema reservado para una futura etapa comercial, pero deben permanecer deshabilitadas mientras el producto se estabiliza.
+## Reglas de cuenta y acceso
 
-- `MONETIZATION_ENABLED=false` es el valor predeterminado.
-- Cuando está deshabilitada, las rutas `/ads/*` responden `503 MONETIZATION_DISABLED`.
-- No se programan trabajos diarios de anuncios ni recordatorios de pago.
-- Los resultados patrocinados no alteran la búsqueda orgánica de talleres.
-- La interfaz móvil no muestra el bloque publicitario del inicio.
-- Las tablas y migraciones B9/B10 se conservan; no se borran registros ni se revierten migraciones.
+- El único rol de usuario final de la app es el conductor/propietario (`user`).
+- No se ofrece registro de mecánicos ni conversión a roles de negocio.
+- La información de inicio de sesión se limita a los métodos de autenticación habilitados para el titular.
+- No se debe exigir el teléfono personal si el usuario utiliza una modalidad de acceso que no lo necesita.
+- Las APIs de sincronización solo aceptan el perfil y las entidades personales/vehiculares expresamente permitidas.
 
-Solo se habilitará esta funcionalidad mediante una decisión explícita de producto y una revisión separada de precios, documentos, impuestos, protección al consumidor y experiencia de pago.
+## Estado técnico de los módulos diferidos
 
-## Acceso de negocios
+Los módulos B6 (talleres), B7 (proveedores y solicitudes de asistencia), B8 (reseñas), B9 (publicidad) y B10 (facturación de anunciantes) no forman parte del producto móvil activo. Sus controladores se retiran del montaje de la API y sus pantallas del enrutamiento móvil.
 
-El registro normal crea cuentas con rol `user`. Para la etapa actual, un administrador puede asignar gratuitamente `workshop_owner` o `provider_owner` mediante:
+Las migraciones y tablas que ya existen en Supabase se conservan temporalmente para no borrar datos ni alterar el historial de migraciones. La aplicación activa no expone endpoints para crear o administrar esos registros y la sincronización móvil no los acepta. Su eliminación física, si se decide más adelante, requerirá una migración de base de datos independiente, revisión de datos existentes y un respaldo previo.
 
-`PATCH /api/v1/admin/users/:id/business-role`
+## Criterio para futuras ampliaciones
 
-La asignación de rol permite gestionar la ficha, pero no publica el negocio automáticamente. El dueño debe completar y enviar su ficha, y la administración debe verificarla y activarla. Esta aprobación es un control de calidad, no un cobro.
-
-El cambio de rol se registra en la auditoría administrativa. No se puede asignar el rol `admin` por esta ruta. Después de cambiar el rol, el usuario debe renovar su sesión o volver a iniciar sesión para recibir un JWT con los permisos nuevos.
-
-## Fuera de alcance por ahora
-
-- Suscripciones o planes premium para talleres/proveedores.
-- Posicionamiento patrocinado, banners y pines pagados.
-- Cobro, comisión o procesamiento de pagos del servicio mecánico.
-- Cobro por registro o mantenimiento de una ficha.
-- Facturación comercial B10 y exportaciones financieras como operación activa.
-
-La generación de documentos personales del conductor (por ejemplo, guardar o consultar PDFs que él suba de sus vehículos) sigue siendo una función de gestión documental y no se confunde con la facturación publicitaria B10.
+Antes de incorporar talleres, inspecciones, asistencia o contratación de servicios, se definirá por separado el flujo de usuario, los datos necesarios, el responsable de verificarlos y las reglas de privacidad. Hasta esa decisión, el desarrollo se concentra en ofrecer una experiencia móvil confiable para administrar la información propia del conductor y sus vehículos.
