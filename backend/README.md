@@ -14,7 +14,7 @@ La variable `MONETIZATION_ENABLED` sigue en `false` por defecto y los endpoints 
 
 Las tablas y migraciones históricas de B6–B10 que ya existen en Supabase no se borran automáticamente. No se exponen mediante la API activa ni se aceptan nuevas mutaciones para esos dominios. Su eliminación física requerirá una migración separada y una revisión del contenido existente.
 
-La autenticación por correo o Google no debe exigir un teléfono personal cuando el método de acceso no lo necesita.
+El registro/login por correo no exige un teléfono personal. El OTP por SMS/WhatsApp es una alternativa que sí requiere número. El login con Google permanece deshabilitado hasta verificar un ID token auténtico en el servidor.
 
 ## Dependencias y auditoría
 
