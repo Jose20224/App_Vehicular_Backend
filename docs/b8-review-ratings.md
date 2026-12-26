@@ -1,3 +1,5 @@
+> **Estado del producto:** fuera del alcance móvil actual. Las reseñas y respuestas sobre talleres no se exponen desde la API activa ni desde la navegación móvil. Este documento y su migración se conservan como referencia técnica para una decisión futura.
+
 # B8 — Reseñas y calificaciones
 
 **Estado:** implementación incorporada; validación integral pendiente.  
