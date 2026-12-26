@@ -1,4 +1,4 @@
-> **Estado actual:** facturación B2B deshabilitada durante el MVP gratuito. No se deben crear órdenes de pago, recibir comprobantes ni emitir facturas de campañas en esta etapa. El esquema y el servicio se conservan sin borrar datos ni revertir migraciones; las rutas `/ads/*` quedan protegidas por `MONETIZATION_ENABLED=false`.
+> **Estado actual:** fuera del alcance de la app móvil del conductor. El módulo de anuncios/facturación no está montado en `AppModule`, por lo que ninguna ruta `/ads/*` está disponible en la API activa. El esquema y el servicio se conservan como referencia futura sin borrar datos ni revertir migraciones. `MONETIZATION_ENABLED=false` permanece como valor predeterminado para la fase comercial futura.
 
 # FASE B10: Cobro B2B y facturación a anunciantes
 
