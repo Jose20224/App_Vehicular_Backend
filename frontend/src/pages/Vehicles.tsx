@@ -20,7 +20,6 @@ import {
   useApiQuery,
 } from '../ui';
 import type { Collection, DocumentRecord, Vehicle } from '../models';
-import { Sponsored } from '../components/Sponsored';
 export function Dashboard() {
   const { user } = useSession();
   const query = useApiQuery<Collection<Vehicle>>('/vehicles?limit=50');
@@ -61,7 +60,6 @@ export function Dashboard() {
           <span>Pedir auxilio</span>
         </Link>
       </div>
-      <Sponsored />
       <div className="section-heading">
         <h2>Mis vehículos</h2>
         <span className="count">{query.data?.items.length || 0}</span>
