@@ -5,6 +5,7 @@ import { api, deviceId } from '../api';
 import { useSession } from '../session';
 import { ErrorNotice, Icon, Submit, useAction } from '../ui';
 import type { Profile, Tokens } from '../models';
+import { version as APP_VERSION } from '../../package.json';
 
 export function Welcome() {
   const { user } = useSession();
@@ -24,7 +25,7 @@ export function Welcome() {
         siempre al día<span>.</span>
       </h1>
       <p className="lead">
-        Tus documentos, tus recordatorios y la ayuda que necesitas. Todo en un solo lugar.
+        Tus vehículos, documentos, pólizas y recordatorios. Todo en un solo lugar.
       </p>
       <div className="welcome-illustration" aria-hidden="true">
         <div className="orbit orbit-one" />
@@ -37,9 +38,9 @@ export function Welcome() {
       </div>
       <div className="feature-list">
         {[
-          ['shield', 'Documentos y pólizas', 'Tus fechas importantes, siempre a mano.'],
-          ['workshop', 'Talleres cerca de ti', 'Encuentra y contacta negocios verificados.'],
-          ['help', 'Ayuda en carretera', 'Solicita asistencia cuando la necesites.'],
+          ['car', 'Tus vehículos', 'Mantén los datos de tus vehículos organizados.'],
+          ['document', 'Documentos y pólizas', 'Guarda circulación, revisión, seguros y otros documentos de tus vehículos.'],
+          ['bell', 'Vencimientos y recordatorios', 'Recibe avisos para mantener tus documentos al día.'],
         ].map(([icon, title, subtitle]) => (
           <div className="row" key={title}>
             <span className="tile-icon">
@@ -65,7 +66,7 @@ export function Login() {
   const session = useSession();
   const navigate = useNavigate();
   const action = useAction();
-  const [authMode, setAuthMode] = useState<'email' | 'google' | 'phone'>('email');
+  const [authMode, setAuthMode] = useState<'email' | 'phone'>('email');
   const [isRegistering, setIsRegistering] = useState(false);
 
   // Email state
@@ -107,22 +108,18 @@ export function Login() {
           ? isRegistering
             ? 'Crea tu cuenta con correo'
             : 'Iniciar sesión con correo'
-          : authMode === 'google'
-            ? 'Acceso con Google'
-            : step === 'phone'
-              ? 'Comencemos con tu número'
-              : 'Confirma que eres tú'}
+          : step === 'phone'
+            ? 'Comencemos con tu número'
+            : 'Confirma que eres tú'}
       </h1>
       <p className="muted">
         {authMode === 'email'
           ? isRegistering
             ? 'Ingresa tus datos para registrarte fácilmente.'
             : 'Accede a tu cuenta utilizando tu correo y contraseña.'
-          : authMode === 'google'
-            ? 'Ingresa tu cuenta de Google para acceder al instante.'
-            : step === 'phone'
-              ? 'Te enviaremos un código para acceder de forma segura.'
-              : `Ingresa el código enviado a +505 ${phone}.`}
+          : step === 'phone'
+            ? 'Te enviaremos un código para acceder de forma segura.'
+            : `Ingresa el código enviado a +505 ${phone}.`}
       </p>
 
       {/* Selector de Método de Autenticación */}
@@ -153,24 +150,6 @@ export function Login() {
           }}
         >
           ✉️ Correo
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setAuthMode('google');
-          }}
-          style={{
-            flex: 1,
-            padding: '8px 4px',
-            border: 'none',
-            borderRadius: '8px',
-            background: authMode === 'google' ? 'var(--surface, #fff)' : 'transparent',
-            fontWeight: authMode === 'google' ? 600 : 400,
-            cursor: 'pointer',
-            boxShadow: authMode === 'google' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-          }}
-        >
-          🌐 Google
         </button>
         <button
           type="button"
@@ -208,7 +187,7 @@ export function Login() {
                     display_name: name || email.split('@')[0],
                     device_id: deviceId(),
                     platform: getPlatform(),
-                    app_version: '0.1.0',
+                    app_version: APP_VERSION,
                     consent: getConsentPayload(),
                   }
                 : {
@@ -216,29 +195,13 @@ export function Login() {
                     password,
                     device_id: deviceId(),
                     platform: getPlatform(),
-                    app_version: '0.1.0',
+                    app_version: APP_VERSION,
                   };
 
               const result = await api<{ tokens: Tokens; user: Profile }>(endpoint, {
                 method: 'POST',
                 public: true,
                 body,
-              });
-              session.login(result.tokens, result.user);
-              navigate('/inicio', { replace: true });
-            } else if (authMode === 'google') {
-              const result = await api<{ tokens: Tokens; user: Profile }>('/auth/google', {
-                method: 'POST',
-                public: true,
-                body: {
-                  email,
-                  google_id: `google-${email}`,
-                  display_name: name || email.split('@')[0],
-                  device_id: deviceId(),
-                  platform: getPlatform(),
-                  app_version: '0.1.0',
-                  consent: getConsentPayload(),
-                },
               });
               session.login(result.tokens, result.user);
               navigate('/inicio', { replace: true });
@@ -260,7 +223,7 @@ export function Login() {
                     code,
                     device_id: deviceId(),
                     platform: getPlatform(),
-                    app_version: '0.1.0',
+                    app_version: APP_VERSION,
                     ...(name ? { display_name: name } : {}),
                     consent: getConsentPayload(),
                   },
@@ -324,41 +287,6 @@ export function Login() {
                 </label>
               </>
             )}
-          </>
-        )}
-
-        {authMode === 'google' && (
-          <>
-            <label>
-              Correo de Google
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="usuario@gmail.com"
-              />
-            </label>
-            <label>
-              Nombre <span className="fine">(opcional)</span>
-              <input
-                value={name}
-                maxLength={120}
-                onChange={(e) => setName(e.target.value)}
-                autoComplete="name"
-                placeholder="Tu nombre"
-              />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
-                required
-              />
-              <span>Acepto los términos y la política de privacidad.</span>
-            </label>
           </>
         )}
 
@@ -441,11 +369,9 @@ export function Login() {
             ? isRegistering
               ? 'Crear cuenta'
               : 'Iniciar sesión'
-            : authMode === 'google'
-              ? 'Continuar con Google'
-              : step === 'phone'
-                ? 'Enviar código'
-                : 'Verificar y continuar'}
+            : step === 'phone'
+              ? 'Enviar código'
+              : 'Verificar y continuar'}
           <Icon name="arrow" size={18} />
         </Submit>
 
@@ -485,7 +411,7 @@ export function Login() {
 
       <div className="secure-note">
         <Icon name="shield" size={18} />
-        <p>Tus datos están protegidos y cifrados de extremo a extremo.</p>
+        <p>Tu conexión está protegida y los campos sensibles se cifran en el servidor.</p>
       </div>
     </main>
   );

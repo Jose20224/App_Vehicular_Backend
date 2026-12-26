@@ -1,8 +1,10 @@
 # Contrato de documentos y pólizas — B3
 
+> La licencia de conducir es un documento personal y debe implementarse en una entidad separada (`user_documents`) vinculada a `users`, no a `vehicles`. Ver [personal-documents-scope.md](personal-documents-scope.md).
+
 ## Entidades
 
-- `VehicleDocument`: sync-ready, UUID v7 del cliente, propietario y vehículo obligatorios, tipo `poliza|circulacion|revision|licencia|otro`, título, emisor, vigencias, `file_status`, metadatos S3 privados, timestamps, tombstone y `sync_version` por trigger.
+- `VehicleDocument`: sync-ready, UUID v7 del cliente, propietario y vehículo obligatorios, tipo `poliza|circulacion|revision|otro`; `licencia` es un valor legado y no se permite en nuevas altas porque pertenece al titular. También incluye título, emisor, vigencias, `file_status`, metadatos S3 privados, timestamps, tombstone y `sync_version` por trigger.
 - `InsurancePolicy`: sync-ready, UUID v7, vehículo/propietario, aseguradora de catálogo XOR nombre libre, número cifrado, vigencia, deducible/prima numeric, moneda USD/NIO, teléfono de siniestros cifrado, estado `active|archived`, referencia de renovación, timestamps y `sync_version`.
 - `Insurer`: catálogo solo lectura con ETag y versión.
 
@@ -93,4 +95,4 @@ La URL GET firmada dura 10 minutos. La URL PUT dura 5 minutos. Mientras una URL 
 
 Los errores mantienen el envelope global `{code, message, details, request_id}` y mensajes en español.
 
-**Nota de alcance:** `VehicleDocument.vehicle_id` es obligatorio en B3. La posible excepción de licencia personal queda registrada como F-054 para decisión posterior.
+**Decisión de producto:** `VehicleDocument.vehicle_id` continúa siendo obligatorio. La licencia de conducir es personal y no se registra en esta tabla; las nuevas altas `licencia` están bloqueadas. La entidad `user_documents` se implementará en una fase aditiva posterior, según [personal-documents-scope.md](personal-documents-scope.md).

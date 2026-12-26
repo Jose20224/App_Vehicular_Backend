@@ -52,7 +52,6 @@ export function DocumentForm() {
           <select name="document_type">
             <option value="circulacion">Circulación</option>
             <option value="revision">Revisión mecánica</option>
-            <option value="licencia">Licencia</option>
             <option value="otro">Otro documento</option>
           </select>
         </label>

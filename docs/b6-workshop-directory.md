@@ -1,3 +1,5 @@
+> **Estado del producto:** fuera del alcance móvil actual. El directorio y sus datos de negocio no están montados en la API activa ni en la navegación del cliente. Este documento se conserva como referencia técnica para una posible fase futura; sus migraciones existentes no se eliminan.
+
 # B6 — Directorio de talleres
 
 **Estado:** implementación de backend incorporada; validación integral pendiente para el cierre de todas las fases.  

@@ -6,7 +6,6 @@ import { FieldCryptoService } from '../../security/field-crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import type { CreateEmergencyContactDto } from './dto/create-emergency-contact.dto';
 import type { UpdateEmergencyContactDto } from './dto/update-emergency-contact.dto';
-import type { ShareEmergencyMessageDto } from './dto/share-emergency-message.dto';
 
 @Injectable()
 export class EmergencyService {
@@ -114,47 +113,6 @@ export class EmergencyService {
     });
     if (result.count !== 1) throw new NotFoundException({ code: 'EMERGENCY_CONTACT_NOT_FOUND', message: 'No se encontró el contacto de emergencia.', details: {} });
     return { id, deleted: true };
-  }
-
-  async createShareMessage(user: AuthenticatedUser, dto: ShareEmergencyMessageDto): Promise<Record<string, unknown>> {
-    const [profile, vehicle] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: user.id, status: 'active', deletedAt: null }, select: {
-        id: true, displayName: true, phoneCiphertext: true, phoneNonce: true, phoneTag: true,
-        phoneEncryptedDek: true, phoneKeyVersion: true,
-      } }),
-      this.prisma.vehicle.findFirst({ where: { id: dto.vehicle_id, userId: user.id, deletedAt: null }, select: {
-        id: true, nickname: true, brandLabel: true, modelLabel: true, modelYear: true, vehicleType: true,
-      } }),
-    ]);
-    if (!profile) throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'No se encontró una cuenta activa.', details: {} });
-    if (!vehicle) throw new NotFoundException({ code: 'VEHICLE_NOT_FOUND', message: 'No se encontró el vehículo seleccionado.', details: {} });
-    if (!profile.phoneCiphertext || !profile.phoneNonce || !profile.phoneTag || !profile.phoneEncryptedDek || !profile.phoneKeyVersion) {
-      throw new ConflictException({ code: 'USER_PHONE_UNAVAILABLE', message: 'Registra un teléfono en tu cuenta antes de compartir una solicitud de emergencia.', details: {} });
-    }
-    const phone = await this.crypto.decrypt({
-      ciphertext: Buffer.from(profile.phoneCiphertext), nonce: Buffer.from(profile.phoneNonce),
-      tag: Buffer.from(profile.phoneTag), encryptedDek: Buffer.from(profile.phoneEncryptedDek),
-      keyVersion: profile.phoneKeyVersion, aadVersion: 1,
-    }, 'users.phone');
-
-    const mapUrl = `https://www.google.com/maps/search/?api=1&query=${dto.latitude.toFixed(6)},${dto.longitude.toFixed(6)}`;
-    const makeModel = [vehicle.brandLabel, vehicle.modelLabel].filter((value): value is string => Boolean(value?.trim())).join(' ');
-    const vehicleLabel = [vehicle.nickname, makeModel, vehicle.modelYear ? String(vehicle.modelYear) : null]
-      .filter((value): value is string => Boolean(value?.trim())).join(' · ') || vehicle.vehicleType;
-    const message = [
-      'SOLICITUD DE ASISTENCIA VIAL',
-      `Nombre: ${profile.displayName}`,
-      `Teléfono: ${phone}`,
-      `Vehículo: ${vehicleLabel} (${vehicle.vehicleType})`,
-      `Ubicación: ${mapUrl}`,
-      `Referencia: ${dto.reference.trim()}`,
-    ].join('\n');
-    return {
-      message,
-      map_url: mapUrl,
-      whatsapp_url: `https://wa.me/?text=${encodeURIComponent(message)}`,
-      generated_at: new Date().toISOString(),
-    };
   }
 
   private async serializeContact(row: {

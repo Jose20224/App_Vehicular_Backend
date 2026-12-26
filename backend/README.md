@@ -1,29 +1,29 @@
-# Vehicular Assistance API
+# Vehicle Management API
 
 > La API ahora está en `backend/`. Los comandos npm de este documento se ejecutan desde esta carpeta. Para infraestructura y arranque del proyecto completo, consultar [el README principal](../README.md). Los contratos compartidos están en [../docs](../docs/README.md).
 
-Backend de la aplicación móvil gratuita de gestión vehicular y asistencia en carretera para Nicaragua.
+Backend de la aplicación móvil de gestión vehicular para conductores y propietarios de vehículos en Nicaragua.
 
-## Etapa gratuita actual
+## Alcance activo del producto
 
-La aplicación, el registro de conductores, el directorio orgánico y la creación de fichas estándar de taller/proveedor no requieren pago. La verificación administrativa de negocios es un control de calidad, no una suscripción. Las ofertas de servicio contienen rangos estimados; el pago del trabajo se acuerda directamente entre el conductor y el negocio, fuera de la aplicación.
+El producto actual es exclusivamente la aplicación móvil del conductor/propietario. Sus cuentas guardan datos propios, vehículos, documentos vehiculares, pólizas, fechas de vencimiento, recordatorios, preferencias y contactos personales de emergencia. La licencia de conducir se tratará como documento personal, en un módulo separado pendiente de implementar.
 
-La variable opcional `MONETIZATION_ENABLED` tiene valor predeterminado `false`. Mientras esté deshabilitada:
-- todas las rutas `/ads/*` responden `503 MONETIZATION_DISABLED`;
-- no se programan tareas diarias de campañas ni recordatorios de pagos B2B;
-- los talleres aparecen en el directorio con orden orgánico;
-- el inicio de la app no consulta espacios patrocinados.
+No forman parte del producto activo los perfiles de mecánicos/talleres/proveedores, directorios comerciales, solicitudes de servicio, reseñas, anuncios, suscripciones, pagos ni facturación B2B. Los módulos B6–B10 están desconectados del montaje de la API y de las pantallas móviles; se conservan sus archivos y migraciones como referencia futura.
 
-B9/B10 y sus migraciones se conservan para una fase comercial futura. No borrar ni revertir esas tablas para desactivar la monetización. Consulta [docs/free-stage-policy.md](../docs/free-stage-policy.md).
+La variable `MONETIZATION_ENABLED` sigue en `false` por defecto y los endpoints publicitarios no se montan en el módulo principal. Las rutas activas de sincronización solo admiten entidades del conductor y sus vehículos; no incluyen solicitudes de asistencia.
 
-El teléfono personal no es obligatorio para autenticación por correo o Google. Un teléfono de contacto de un proveedor de asistencia es un dato comercial separado y puede seguir siendo necesario para que el conductor pueda contactar al proveedor.
+Las tablas y migraciones históricas de B6–B10 que ya existen en Supabase no se borran automáticamente. No se exponen mediante la API activa ni se aceptan nuevas mutaciones para esos dominios. Su eliminación física requerirá una migración separada y una revisión del contenido existente.
 
+El registro/login por correo no exige un teléfono personal. El OTP por SMS/WhatsApp es una alternativa que sí requiere número. El login con Google permanece deshabilitado hasta verificar un ID token auténtico en el servidor.
 
 ## Dependencias y auditoría
 
 Se mantiene Prisma 7. `package.json` aplica un override limitado a `@prisma/config` para instalar `effect@3.22.1`, que corrige [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw). El lockfile conserva esa resolución para `npm ci`. Revisar y retirar el override cuando Prisma incluya una versión corregida directamente. El check `npm audit --audit-level=high` permanece activo; los avisos moderados de otras herramientas requieren una revisión separada antes de actualizar versiones mayores.
 
-## Estado B8
+## Estado B8 (histórico; fuera de alcance activo)
+
+> El módulo de reseñas no está montado en la API activa y no forma parte de la app móvil actual. La descripción siguiente se conserva como referencia histórica; no debe interpretarse como una ruta disponible.
+
 
 B8 implementa reseñas y calificaciones de talleres. Cada usuario puede reseñar el mismo taller una vez cada seis meses; el comentario admite hasta 500 caracteres, toda reseña pasa por moderación administrativa y el filtro básico prioriza expresiones ofensivas. El propietario solo puede responder una vez o reportar reseñas de su taller. Los reportes requieren motivo y se gestionan desde administración.
 
@@ -39,7 +39,10 @@ B8 implementa reseñas y calificaciones de talleres. Cada usuario puede reseñar
 
 **Validación:** la implementación no se ha ejecutado contra PostgreSQL. No se ejecutaron instalación npm, Prisma Generate/Validate, tests, build ni Docker; se mantiene la decisión de reservar la validación integral para el cierre posterior.
 
-## Estado B7
+## Estado B7 (histórico; fuera de alcance activo)
+
+> Los perfiles de proveedores y solicitudes de auxilio no están montados en la API activa. La descripción siguiente se conserva para una posible fase futura; no se aceptan solicitudes por la app ni por sincronización.
+
 
 B7 completa el módulo de proveedores y solicitudes de asistencia en carretera sobre B6/B5S. Incorpora perfiles de proveedores con teléfono y WhatsApp cifrados, cobertura `MultiPolygon` PostGIS con GiST, verificación administrativa, búsqueda por cobertura/servicio/disponibilidad/distancia, paquete offline de emergencia (límite estricto de 99.999 bytes y TTL de siete días en el cliente), historial y solicitudes sincronizables. Las notificaciones se despachan con BullMQ mediante adaptador `mock` o Twilio; los cambios de estado del proveedor se confirman con enlaces hashados de un solo uso y vencimiento. No existe cobro para el conductor.
 
@@ -54,7 +57,10 @@ B7 completa el módulo de proveedores y solicitudes de asistencia en carretera s
 
 **Validación:** la sintaxis TypeScript se revisó estáticamente. No se ejecutaron tests, cobertura, build, migraciones, Docker ni pruebas con PostgreSQL/Redis/Twilio; la instalación npm tampoco pudo completarse por disponibilidad de paquetes.
 
-## Estado B6
+## Estado B6 (histórico; fuera de alcance activo)
+
+> El directorio de talleres y las ofertas de servicio no están montados en la API activa. La descripción siguiente es solo referencia histórica; no hay altas ni consultas de talleres en el producto actual.
+
 
 B6 incorpora el directorio público de talleres, perfiles cifrados, especialidades, fotografías S3, ofertas de servicio, búsqueda PostGIS y métricas de contacto sin datos personales del visitante. La migración es `prisma/migrations/20261113110000_b6_workshop_directory/`.
 
@@ -71,10 +77,10 @@ No se ejecutaron instalaciones, tests, builds, migraciones, Docker ni pruebas de
 B5S incorpora la sincronización offline-first del conductor en NestJS, con bootstrap paginado, pull incremental por canal, push idempotente, resolución LWW, tombstones y sesión de dispositivo. La implementación Flutter/SQLite queda para el proyecto móvil; no se incluye en este backend. El alcance de la fase no incluye sincronización offline B2B para talleres/proveedores.
 
 - Endpoints nuevos: `GET /api/v1/sync/status`, `GET /api/v1/sync/bootstrap`, `GET /api/v1/sync/pull` y `POST /api/v1/sync/push`.
-- `sync_channel_states` mantiene un cursor independiente por dispositivo y canal (`all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `assistance_requests`, `reminders`).
+- `sync_channel_states` mantiene un cursor independiente por dispositivo y canal (`all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `reminders`).
 - `ProcessedMutation` conserva cifrado el resultado idempotente durante al menos 180 días; no se agrega purga automática en esta fase.
 - Cursores y tokens de bootstrap son opacos y firmados; la secuencia `sync_version` nunca se recibe del cliente como cursor.
-- Perfil es una proyección limitada de `User`: solo `display_name` y email no verificado se pueden editar por sync; la identidad sigue siendo server-generated.
+- Perfil es una proyección limitada de `User`: solo `display_name` se puede editar por sync; email es de solo lectura hasta contar con verificación real de cambios.
 - `Reminder`, `NotificationLog`, catálogos y `ConsentLog` no admiten escritura móvil. Los recordatorios son pull-only; el historial se consulta en `/api/v1/notifications`.
 - Tamaños máximos: 50 mutaciones, 256 KiB por mutación y 12.5 MiB por lote; bootstrap 24 h y cursores 90 días. La purga física de tombstones/resultados idempotentes y la app Flutter/SQLite quedan fuera de B5S; los cursores vencidos requieren bootstrap nuevo.
 - Solo sincronizan cuentas conductor. La ventana de solapamiento es de 5,000 versiones y reduce, pero no elimina matemáticamente, el riesgo de commits fuera de orden.
@@ -164,7 +170,7 @@ DATABASE_MIGRATION_URL="postgresql://app_migrator:migrator_dev_only@localhost:54
 
 `test:ci` incluye pruebas de integración con Testcontainers y requiere Docker disponible. `test:migrations` aplica la migración en PostGIS, verifica el trigger global `sync_version`, ejecuta `rollback.sql` y comprueba que los objetos propios de la migración fueron retirados.
 
-Los seeds incorporan el catálogo base de marcas/modelos y los 17 departamentos/regiones y 153 municipios de Nicaragua, además de tipos de servicio y especialidades, de forma idempotente en desarrollo, pruebas y producción. No se agregan teléfonos de emergencia sin verificación documental. Los seeds se ejecutan con `DATABASE_MIGRATION_URL` y el rol `app_migrator`; los catálogos no se modifican con el rol runtime.
+Los seeds de desarrollo/producción incorporan únicamente el catálogo base de marcas/modelos de vehículos y los 17 departamentos/regiones y 153 municipios de Nicaragua. Los catálogos de tipos de servicio y especialidades mecánicas quedan fuera del seeding activo; sus tablas históricas se conservan sin nuevas inserciones. No se agregan teléfonos de emergencia sin verificación documental. Los seeds se ejecutan con `DATABASE_MIGRATION_URL` y el rol `app_migrator`; los catálogos no se modifican con el rol runtime.
 
 ## Variables y secretos
 
@@ -183,12 +189,14 @@ No se versionan `.env` ni secretos. Producción debe inyectar credenciales media
 
 | Método | Ruta | Acceso | Propósito |
 |---|---|---|---|
-| POST | `/api/v1/auth/otp/request` | Público, rate-limited | Solicitar OTP SMS/WhatsApp |
-| POST | `/api/v1/auth/otp/verify` | Público, requiere OTP + consentimiento | Alta/login y emisión JWT ligados a `device_id` |
+| POST | `/api/v1/auth/email/register` | Público, consentimiento obligatorio | Crear cuenta por correo/contraseña sin teléfono |
+| POST | `/api/v1/auth/email/login` | Público | Iniciar sesión por correo/contraseña sin teléfono |
+| POST | `/api/v1/auth/otp/request` | Público, rate-limited | Solicitar OTP SMS/WhatsApp (método alternativo) |
+| POST | `/api/v1/auth/otp/verify` | Público, requiere OTP + consentimiento cuando aplica | Alta/login alternativo por teléfono y emisión JWT ligados a `device_id` |
 | POST | `/api/v1/auth/refresh` | Público, requiere refresh JWT | Rotación de refresh token |
 | POST | `/api/v1/auth/logout` | Público, requiere refresh JWT | Revocar familia y dispositivo |
 | GET | `/api/v1/me` | Bearer | Leer perfil propio |
-| PATCH | `/api/v1/me` | Bearer | Actualizar nombre visible/correo |
+| PATCH | `/api/v1/me` | Bearer | Actualizar solo el nombre visible; el email es de solo lectura hasta verificar cambios |
 | POST | `/api/v1/me/devices` | Bearer | Registrar/rotar token FCM cifrado |
 | GET | `/api/v1/me/export` | Bearer | Exportar identidad, consentimiento y dispositivos disponibles en B1 |
 | DELETE | `/api/v1/me` | Bearer | Eliminar/anonimizar identidad y archivos de prefijos personales |
@@ -287,11 +295,11 @@ Endpoints B4: `GET /api/v1/reminders/schedule`, `GET/PATCH /api/v1/me/notificati
 
 ## B5 — Catálogos y datos de emergencia
 
-B5 agrega `EmergencyNumber`, `EmergencyContact`, `ServiceType`, `Specialty`, `Department` y `Municipality`. Los catálogos públicos ofrecen versión y ETag, con un endpoint único de estado y caché Redis por versión. El catálogo territorial incluye 15 departamentos, 2 regiones autónomas y 153 municipios; sus códigos son claves internas, no códigos estadísticos oficiales.
+B5 mantiene `EmergencyNumber`, `EmergencyContact`, `Department` y `Municipality` para la información personal de emergencia y administración territorial. `ServiceType` y `Specialty` quedan como tablas históricas de B7/B6, fuera del catálogo móvil activo. Los catálogos activos ofrecen versión y ETag, con un endpoint único de estado y caché Redis por versión. El catálogo territorial incluye 15 departamentos, 2 regiones autónomas y 153 municipios; sus códigos son claves internas, no códigos estadísticos oficiales.
 
 Los números de emergencia son editables por admin (`/admin/emergency-numbers`) y solo aparecen al público cuando `verified=true`, con fuente, fecha y usuario verificador. No se sembraron números telefónicos porque aún no se ha validado una lista oficial para publicar. Los contactos personales se cifran con AAD v2 y se limitan a cinco por usuario.
 
-Endpoints B5: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, CRUD `/api/v1/me/emergency-contacts`, admin CRUD `/api/v1/admin/emergency-numbers` y `POST /api/v1/emergency/share-message`. El último devuelve texto y enlace de WhatsApp con URL de mapa, referencia, vehículo y teléfono de la cuenta; no guarda las coordenadas. Consulta `docs/catalogs-emergency.md` para detalles y fuentes.
+Endpoints activos: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, CRUD `/api/v1/me/emergency-contacts` y admin CRUD `/api/v1/admin/emergency-numbers`. No se expone el endpoint de compartir ubicación ni el flujo de contratación de auxilio. Consulta `docs/catalogs-emergency.md` para detalles y fuentes.
 
 
 ### Revisión urgente posterior a B5

@@ -1,9 +1,11 @@
 # Diccionario de datos
 
-**Producto:** aplicación móvil de gestión vehicular y asistencia en carretera para Nicaragua
+> **Nota de alcance vigente:** la aplicación móvil activa administra solo identidad/perfil, vehículos, documentos, pólizas, preferencias, recordatorios y contactos personales del conductor. Las entidades B6–B10 (talleres, proveedores, solicitudes de asistencia, reseñas, publicidad, pagos y facturas B2B) se conservan como referencia histórica del esquema, pero no forman parte de las rutas ni del almacenamiento local activo. Las migraciones/tablas que ya existen no se eliminan automáticamente.
+
+**Producto:** aplicación móvil de gestión de vehículos y documentos personales para Nicaragua
 **Versión:** 0.3.0
 **Fecha:** 2026-11-09
-**Estado:** referencia implementada hasta B5S en backend; la réplica SQLite y la coordinación Flutter quedan para la fase móvil.
+**Estado:** referencia del esquema físico; las entidades B6–B10 son históricas/diferidas y no activas en el producto móvil actual.
 
 Este documento define las entidades lógicas, sus columnas, tipos PostgreSQL, restricciones, índices y relaciones. La implementación física puede ajustar nombres internos, pero no puede debilitar las reglas de propiedad, cifrado, sincronización o integridad aquí descritas sin una decisión registrada en `decisions.md`.
 
@@ -65,7 +67,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 
 | Dominio | Entidad / tabla | Acceso cliente | Sync |
 |---|---|---|---|
-| Identidad | `User` / `users` | Perfil propio; identidad administrada por servidor | Sí, solo proyección de perfil (`display_name`, `email`); ID/rol/teléfono/estado server-managed |
+| Identidad | `User` / `users` | Perfil propio; identidad administrada por servidor | Sí, solo `display_name`; email/ID/rol/teléfono/estado son server-managed |
 | Identidad | `RefreshToken` / `refresh_tokens` | Nunca se expone | No, secreto operativo |
 | Identidad | `DeviceToken` / `device_tokens` | Gestión indirecta por endpoint de dispositivo; token nunca se devuelve | No, registro operativo |
 | Identidad | `ConsentLog` / `consent_logs` | Evidencia interna; incluida en exportación propia | No, auditoría append-only del servidor |
@@ -80,31 +82,31 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Recordatorios | `NotificationLog` / `notification_logs` | Lectura acotada del historial propio | No, evento técnico del servidor |
 | Catálogos | `EmergencyNumber` / `emergency_numbers` | Solo lectura de números verificados | No |
 | Catálogos | `EmergencyContact` / `emergency_contacts` | CRUD propio | Sí |
-| Catálogos | `ServiceType` / `service_types` | Solo lectura | No |
-| Catálogos | `Specialty` / `specialties` | Solo lectura | No |
+| Catálogos (histórico) | `ServiceType` / `service_types` | No expuesto en la API móvil activa | No |
+| Catálogos (histórico) | `Specialty` / `specialties` | No expuesto en la API móvil activa | No |
 | Catálogos | `Department` / `departments` | Solo lectura | No |
 | Catálogos | `Municipality` / `municipalities` | Solo lectura | No |
-| Directorio | `Workshop` / `workshops` | Público: lectura; dueño: CRUD de su ficha | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `WorkshopSpecialty` / `workshop_specialties` | Público: lectura; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `WorkshopPhoto` / `workshop_photos` | Público: lectura de publicadas; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Directorio | `ServiceOffering` / `service_offerings` | Público: lectura; dueño: edición | No en B5S; sync de negocio requiere fase/contrato separado |
-| Asistencia | `AssistanceProvider` / `assistance_providers` | Público: lectura; dueño: CRUD de ficha | No en B5S; sync de negocio requiere fase/contrato separado |
-| Asistencia | `AssistanceRequest` / `assistance_requests` | CRUD/seguimiento del solicitante; proveedor asignado ve lo necesario | Sí, conductor: push/pull B5S |
-| Reseñas | `Review` / `reviews` | Lectura pública; creación de usuario; moderación admin | No en B5S; B8 online-only |
-| Reseñas | `ReviewReply` / `review_replies` | Lectura pública; dueño solo inserta respuesta | No en B5S; B8 online-only |
-| Reportes | `ReviewReport` / `review_reports` | Usuarios y dueño reportan; admin resuelve | No |
-| Publicidad | `AdPlan` / `ad_plans` | Solo lectura para negocios | No |
-| Publicidad | `AdSlot` / `ad_slots` | Solo lectura para negocios | No |
-| Publicidad | `AdCampaign` / `ad_campaigns` | Dueño anunciante y admin; nunca usuario conductor | No, contratación B2B online |
-| Publicidad | `AdMetric` / `ad_metrics` | Lectura agregada al anunciante y admin | No |
-| Cobro | `Payment` / `payments` | Dueño anunciante y admin | No, operación B2B con Idempotency-Key |
-| Cobro | `Invoice` / `invoices` | Dueño anunciante y admin | No, documento emitido por servidor |
-| Cobro | `PaymentProof` / `payment_proofs` | Dueño anunciante y admin | No, comprobante B2B con Idempotency-Key |
+| Directorio (histórico) | `Workshop` / `workshops` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `WorkshopSpecialty` / `workshop_specialties` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `WorkshopPhoto` / `workshop_photos` | No expuesto en la API móvil activa | No |
+| Directorio (histórico) | `ServiceOffering` / `service_offerings` | No expuesto en la API móvil activa | No |
+| Asistencia (histórico) | `AssistanceProvider` / `assistance_providers` | No expuesto en la API móvil activa | No |
+| Asistencia (histórico) | `AssistanceRequest` / `assistance_requests` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `Review` / `reviews` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `ReviewReply` / `review_replies` | No expuesto en la API móvil activa | No |
+| Reseñas (histórico) | `ReviewReport` / `review_reports` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdPlan` / `ad_plans` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdSlot` / `ad_slots` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdCampaign` / `ad_campaigns` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `AdMetric` / `ad_metrics` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `Payment` / `payments` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `Invoice` / `invoices` | No expuesto en la API móvil activa | No |
+| Comercial (histórico) | `PaymentProof` / `payment_proofs` | No expuesto en la API móvil activa | No |
 | Auditoría | `AuditLog` / `audit_logs` | Solo admin/operación autorizada | No |
 | Sync | `SyncDevice` / `sync_devices` | Operación acotada al usuario/dispositivo | No, control de protocolo |
 | Sync | `ProcessedMutation` / `processed_mutations` | Nunca expone payload sensible completo | No, idempotencia del servidor |
 | Soporte | `IdempotencyRecord` / `idempotency_records` | Nunca se expone directamente | No, replay B2B 24 h |
-| Soporte | `ExchangeRate` / `exchange_rates` | Solo lectura de tasa vigente para clientes | No, dato informativo administrado |
+| Comercial (histórico) | `ExchangeRate` / `exchange_rates` | No expuesto en la API móvil activa | No |
 
 ## 3. Identidad
 
@@ -115,32 +117,32 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | Campo | Tipo | Reglas/uso |
 |---|---|---|
 | `id` | `uuid` | PK; generado por servidor al completar alta/verificación OTP. |
-| `phone_ciphertext` | `bytea` | Teléfono de cuenta cifrado AES-256-GCM; se descifra solo en memoria para Twilio Verify. |
-| `phone_nonce` / `phone_tag` | `bytea` | Nonce/tag GCM. |
-| `phone_encrypted_dek` | `bytea` | Data key cifrada por KMS. |
-| `phone_key_version` | `varchar(100)` | Versión/identificador KMS. |
-| `phone_hmac` | `bytea` | Índice ciego del teléfono normalizado E.164 para lookup/unicidad sin texto claro. |
-| `phone_hmac_key_version` | `varchar(100)` | Versión de la clave HMAC independiente. |
+| `phone_ciphertext` | `bytea NULL` | Teléfono de cuenta cifrado AES-256-GCM; se descifra solo en memoria para Twilio Verify. |
+| `phone_nonce` / `phone_tag` | `bytea NULL` | Nonce/tag GCM. |
+| `phone_encrypted_dek` | `bytea NULL` | Data key cifrada por KMS. |
+| `phone_key_version` | `varchar(100) NULL` | Versión/identificador KMS. |
+| `phone_hmac` | `bytea NULL` | Índice ciego del teléfono normalizado E.164 para lookup/unicidad sin texto claro. |
+| `phone_hmac_key_version` | `varchar(100) NULL` | Versión de la clave HMAC independiente. |
 | `display_name` | `varchar(120)` | Obligatorio después de completar perfil. |
-| `email_ciphertext` | `bytea NULL` | Email cifrado si se recopila; en B1 no se verifica y no sirve para recuperación/autenticación. |
+| `email_ciphertext` | `bytea NULL` | Email cifrado para login email/password. La verificación real de la dirección está pendiente; hoy el alta marca `email_verified_at` sin enviar un desafío, lo que bloquea el piloto externo. No es editable desde `PATCH /me` ni `/sync/push` hasta implementar verificación de cambio. |
 | `email_nonce` / `email_tag` | `bytea NULL` | Nonce/tag GCM. |
 | `email_encrypted_dek` | `bytea NULL` | Data key cifrada. |
 | `email_key_version` | `varchar(100) NULL` | Versión KMS. |
 | `email_hmac` | `bytea NULL` | Índice ciego de email normalizado para igualdad/unicidad. |
 | `email_hmac_key_version` | `varchar(100) NULL` | Versión de la clave HMAC independiente. |
-| `role` | `user_role` | Uno de `user`, `workshop_owner`, `provider_owner`, `admin`. Una cuenta puede requerir más de una capacidad en el futuro; por ahora el enum es el rol primario acordado. |
+| `role` | `user_role` | El producto móvil crea titulares con rol `user`; `admin` se reserva a operaciones del backend. Los valores heredados `workshop_owner` y `provider_owner` se conservan en el enum histórico, pero no se asignan ni tienen rutas activas en la app actual. |
 | `status` | `user_status` | `pending_verification`, `active`, `suspended`, `deletion_pending`, `deleted`. |
 | `phone_verified_at` | `timestamptz NULL` | Momento de verificación confirmado por el proveedor. |
 | `last_login_at` | `timestamptz NULL` | Último acceso exitoso. |
 | `created_at` | `timestamptz` | UTC, default servidor. |
 | `updated_at` | `timestamptz` | UTC. |
 | `deleted_at` | `timestamptz NULL` | Soft delete; no borrar físicamente desde endpoint ordinario. |
-| `sync_version` | `bigint` | Trigger de perfil instalado en B5S; cambia solo cuando se modifica `display_name`, email cifrado/HMAC, estado o eliminación. |
+| `sync_version` | `bigint` | Trigger de perfil instalado en B5S; cambia cuando se modifica `display_name`, el estado o la eliminación. El email se establece en el flujo de identidad y no es editable desde perfil/sync. |
 
-**Constraints:** `phone_ciphertext` y toda su metadata obligatorios; HMAC obligatorio; `role` y `status` restringidos; nombre no vacío si status active. El teléfono en claro no se persiste.
-**Índices:** `UNIQUE(phone_hmac) WHERE deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
-**Reglas sync B5S:** `id` sigue siendo UUID asignado por el servicio de identidad; el cliente usa ese mismo ID al editar `profile`. `/sync/push` admite solo `display_name` y `email`. `phone_*`, `role`, `status`, OTP, sesiones y dispositivos nunca son editables desde sync. El trigger `users_profile_sync_metadata` solo incrementa `sync_version` si cambia la proyección, el estado de cuenta o `deleted_at`; actualizaciones de login/OTP no producen una versión de perfil.
-**Relaciones:** 1:N con vehículos, tokens, consentimientos, contactos, recordatorios y solicitudes; 1:0..1 o 1:N con perfil de taller/proveedor según tabla.
+**Constraints:** los campos `phone_*` son opcionales y deben estar completos como conjunto o ser todos NULL; lo mismo aplica al conjunto cifrado/HMAC de email. Para una cuenta `active` o `suspended`, la identidad debe cumplir la regla XOR de la migración `20261227110000_users_active_verified_identity`: teléfono con su metadata completa, o email cifrado/HMAC completo con `email_verified_at` presente. `role` y `status` están restringidos; nombre no vacío si status active. El teléfono y email en claro no se persisten.
+**Índices:** `UNIQUE(phone_hmac) WHERE phone_hmac IS NOT NULL AND deleted_at IS NULL`; `UNIQUE(email_hmac) WHERE email_hmac IS NOT NULL AND deleted_at IS NULL`; `(role,status)`; `(deleted_at)`.
+**Reglas sync B5S:** `id` sigue siendo UUID asignado por el servicio de identidad; el cliente usa ese mismo ID al editar `profile`. `/sync/push` admite solo `display_name`; `email` es de solo lectura porque no existe verificación de cambios de dirección. `phone_*`, `role`, `status`, OTP, sesiones y dispositivos nunca son editables desde sync. El trigger `users_profile_sync_metadata` solo incrementa `sync_version` si cambia la proyección, el estado de cuenta o `deleted_at`; actualizaciones de login/OTP no producen una versión de perfil.
+**Relaciones:** 1:N con vehículos, tokens, consentimientos, contactos y recordatorios. Las relaciones con talleres/proveedores son históricas y no están activas en la aplicación móvil.
 
 ### 3.2 `RefreshToken` — `refresh_tokens`
 
@@ -336,7 +338,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `id` | `uuid` | UUID v7 generado por el cliente. |
 | `user_id` | `uuid` | FK a `users`, indexado; siempre filtrado por dueño. |
 | `vehicle_id` | `uuid` | Obligatorio en B3; FK compuesta `(vehicle_id,user_id)` a `vehicles`. |
-| `document_type` | enum | `poliza`, `circulacion`, `revision`, `licencia`, `otro`. |
+| `document_type` | enum | `poliza`, `circulacion`, `revision`, `otro`. `licencia` permanece solo como valor legado del enum; la API rechaza nuevas altas de licencia en documentos de vehículo. |
 | `title` | `varchar(120)` | Obligatorio, no vacío. |
 | `issuer_name` | `varchar(120) NULL` | Emisor opcional. |
 | `valid_from`, `valid_until` | `date NULL` | Si ambas existen, `valid_until > valid_from`. |
@@ -387,7 +389,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 
 **Renovación:** crear un nuevo UUID, archivar la póliza activa anterior, establecer `previous_policy_id` y conservar ambas filas. El estado de vigencia (`vigente`, `por_vencer`, `vencido`) se calcula en `America/Managua`; el umbral `DOCUMENT_EXPIRING_SOON_DAYS` es 30 días por defecto.
 
-**Pendiente de producto:** B3 exige `vehicle_id` para todo `VehicleDocument`, incluso tipo `licencia`. Si la licencia debe pertenecer al perfil del conductor y no a un vehículo, se requiere ampliar el contrato con documentos personales; ver F-054 en `technical-findings.md`.
+**Decisión de producto aplicada:** la licencia pertenece al titular y no a `VehicleDocument`. Las nuevas altas de tipo `licencia` se rechazan; el valor enum se conserva solo para filas heredadas. La entidad `user_documents` será una migración aditiva y su alcance está en `personal-documents-scope.md`.
 
 ## 6. Recordatorios y notificaciones
 
@@ -1019,7 +1021,7 @@ El promedio y total del taller se calculan únicamente con reseñas `published` 
 |---|---|---|
 | `user_id` | `uuid` | Propietario; debe coincidir con el dispositivo registrado. |
 | `device_id` | `uuid` | FK compuesta a `sync_devices(user_id,id)`. |
-| `channel` | `varchar(40)` | `all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts`, `assistance_requests` o `reminders`. |
+| `channel` | `varchar(40)` | `all`, `profile`, `vehicles`, `documents`, `policies`, `notification_preferences`, `emergency_contacts` o `reminders`. `assistance_requests` es un canal histórico y no existe en el contrato activo. |
 | `acknowledged_cursor` | `bigint` | Watermark reconocido por canal; nunca decrece. |
 | `last_pulled_at` | `timestamptz NULL` | Última confirmación del canal. |
 | `created_at`, `updated_at` | `timestamptz` | UTC. |

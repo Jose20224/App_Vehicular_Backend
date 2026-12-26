@@ -1,75 +1,82 @@
-# B5 — Catálogos y datos de emergencia
+# Catálogos y contactos personales de emergencia
 
-**Estado:** implementado en API y migración SQL; requiere instalación/validación local de Prisma y seeds antes de su uso.
-**Zona operativa:** `America/Managua`.
+> **Alcance vigente:** documento limitado a los catálogos necesarios para que el titular gestione sus vehículos y a sus contactos personales de emergencia. Los catálogos de talleres/servicios y las funciones de compartir ubicación o solicitar auxilio no forman parte de la aplicación móvil actual.
 
-## Catálogos públicos
+## Catálogos públicos activos
 
-`GET /api/v1/catalogs/:name` permite los siguientes nombres: `vehicle-brands`, `vehicle-models`, `insurers`, `emergency-numbers`, `service-types`, `specialties`, `departments` y `municipalities`. Los filtros soportados son `brand_id` (solo modelos) y `department_id` (solo municipios). Cada respuesta contiene `catalog`, `catalog_version` e `items`, e incluye el header `ETag`. Si `If-None-Match` coincide, responde `304` sin cuerpo.
+`GET /api/v1/catalogs/:name` permite actualmente:
 
-`GET /api/v1/catalogs/status` devuelve todas las versiones, el ETag individual y la fecha de modificación de cada catálogo. El endpoint tiene además un ETag global calculado sobre el mapa de versiones. El móvil consulta este endpoint durante el bootstrap y descarga solamente los catálogos cuyo ETag local cambió.
+- `vehicle-brands`
+- `vehicle-models`
+- `insurers`
+- `emergency-numbers`
+- `departments`
+- `municipalities`
 
-Redis cachea el contenido por catálogo, filtros y versión durante una hora. La versión se lee desde PostgreSQL en cada consulta; los triggers incrementan la versión dentro de la misma transacción que modifica el catálogo. Si Redis no está disponible, el servicio consulta PostgreSQL y sigue atendiendo el catálogo.
+Los filtros soportados son `brand_id` (solo modelos) y `department_id` (solo municipios). Cada respuesta contiene `catalog`, `catalog_version` e `items`, e incluye el header `ETag`. Si `If-None-Match` coincide, responde `304` sin cuerpo.
+
+`GET /api/v1/catalogs/status` devuelve las versiones, ETags y fechas de modificación de los catálogos activos. El móvil consulta ese endpoint durante el bootstrap y descarga únicamente los catálogos cuyo ETag local cambió.
+
+Redis almacena el contenido por catálogo, filtros y versión durante una hora. La versión se consulta desde PostgreSQL en cada petición; los triggers incrementan la versión en la misma transacción que modifica un catálogo. Si Redis no está disponible, el servicio consulta PostgreSQL.
+
+Los nombres históricos `service-types` y `specialties` no están expuestos por la API activa y no se incluyen en los seeds de desarrollo/producción.
 
 ## Catálogos territoriales
 
-Los seeds cargan 17 unidades administrativas de primer nivel (15 departamentos y 2 regiones autónomas) y 153 municipios. Los códigos usados por la aplicación son claves internas estables; no se exponen como códigos INIDE oficiales. El origen territorial se documenta a partir del portal de límites de INETER, que publica capas departamentales y municipales, y de la codificación territorial publicada en documentos oficiales de MINSA/INIDE. Las listas deben revisarse contra la cartografía oficial cuando INETER publique una actualización.
+Los seeds activos cargan 17 unidades administrativas de primer nivel (15 departamentos y 2 regiones autónomas) y 153 municipios. Los códigos usados por la aplicación son claves internas estables; no se presentan como códigos INIDE oficiales.
 
-Fuentes:
+Fuentes de referencia existentes:
 
-- CSE, [Ley de División Política Administrativa](https://cse.gob.ni/es/documentos/marco-juridico-vigente/ley-de-division-politica-administrativa): ficha del marco jurídico vigente; el texto consolidado de la Ley 59 establece 15 departamentos, 2 regiones autónomas y 153 municipios.
-- INETER, [Límites de Nicaragua](https://www.ineter.gob.ni/geoportales/miacnicaragua/index.html): capas y metadatos de límites nacionales, departamentales y municipales.
-- MINED, [División política y administrativa de Nicaragua](https://www.mined.gob.ni/biblioteca/wp-content/uploads/2024/09/eess-4to-BAJA.pdf): confirma la división en 15 departamentos, 2 regiones autónomas y 153 municipios.
+- CSE, [Ley de División Política Administrativa](https://cse.gob.ni/es/documentos/marco-juridico-vigente/ley-de-division-politica-administrativa).
+- INETER, [Límites de Nicaragua](https://www.ineter.gob.ni/geoportales/miacnicaragua/index.html).
+- MINED, [División política y administrativa de Nicaragua](https://www.mined.gob.ni/biblioteca/wp-content/uploads/2024/09/eess-4to-BAJA.pdf).
 
-La Ley 59 también describe adscripciones administrativas provisionales para algunos municipios de las regiones autónomas. El seed mantiene la agrupación base del Artículo 6; los despliegues que necesiten usar el campo territorial como jurisdicción operativa deben validar esas adscripciones con INETER y las autoridades correspondientes. Los códigos del seed son identificadores internos, no códigos oficiales INIDE.
+La Ley 59 describe adscripciones administrativas provisionales para algunos municipios de las regiones autónomas. El seed conserva la agrupación base del Artículo 6; los códigos del seed son identificadores internos y no códigos oficiales INIDE.
 
-## Números de emergencia
+## Números oficiales de emergencia
+
+La administración de números oficiales se conserva como catálogo de referencia operativa; solo los números activos y verificados se devuelven al catálogo público.
 
 La API de administración requiere rol `admin`:
 
 | Método | Ruta | Comportamiento |
 |---|---|---|
 | GET | `/api/v1/admin/emergency-numbers` | Lista registros verificados, pendientes e inactivos. |
-| POST | `/api/v1/admin/emergency-numbers` | Crea con `verified=false` salvo verificación explícita y fuente obligatoria. |
-| PATCH | `/api/v1/admin/emergency-numbers/:id` | Cambia datos o estado; todo cambio incrementa `emergency-numbers`. |
-| DELETE | `/api/v1/admin/emergency-numbers/:id` | Desactiva lógicamente el número y cambia la versión del catálogo. |
+| POST | `/api/v1/admin/emergency-numbers` | Crea un registro no verificado por defecto. |
+| PATCH | `/api/v1/admin/emergency-numbers/:id` | Edita datos o estado; un cambio relevante invalida la verificación previa. |
+| DELETE | `/api/v1/admin/emergency-numbers/:id` | Desactiva lógicamente el número. |
 
-La API pública solo devuelve `is_active=true AND verified=true`. Para verificar se requiere `source_name`; el servidor asigna `verified_at` y `verified_by_user_id`. Un trigger PostgreSQL invalida la verificación previa cuando cambia el teléfono, categoría o ámbito territorial, salvo que la misma operación aporte una nueva verificación con fuente, fecha y administrador. Los números nacionales cortos se admiten además de teléfonos E.164. No se suministran números de ejemplo, marcadores ni datos inferidos: el seed intencionalmente no inserta registros en `emergency_numbers` hasta recibir números contrastados con una fuente primaria.
+La API pública devuelve únicamente `is_active=true AND verified=true`. Para verificar un número se exige `source_name`; el servidor asigna `verified_at` y `verified_by_user_id`. Un trigger PostgreSQL invalida la verificación previa cuando cambia el teléfono, categoría o ámbito territorial. No se publican números de ejemplo ni datos inferidos; el seed no inserta registros en `emergency_numbers` hasta disponer de números confirmados por una fuente primaria.
 
-## Contactos de emergencia
+> La app actual no incluye solicitudes de auxilio, búsqueda de proveedores ni botón para compartir la ubicación. Este catálogo no sustituye esos flujos ni debe interpretarse como una integración de servicios.
 
-El usuario autenticado gestiona exclusivamente sus contactos:
+## Contactos personales de emergencia
+
+El usuario autenticado gestiona exclusivamente las personas que él mismo registra como contactos de confianza:
 
 - `GET /api/v1/me/emergency-contacts`
 - `POST /api/v1/me/emergency-contacts`
 - `PATCH /api/v1/me/emergency-contacts/:id`
 - `DELETE /api/v1/me/emergency-contacts/:id`
 
-El móvil genera UUID v7. Teléfono E.164 se cifra AES-256-GCM con AAD v2 que incorpora propietario y contacto; el HMAC usa una clave de propósito separado. La respuesta descifra el teléfono únicamente para el propietario autenticado por TLS. Un trigger PostgreSQL y un bloqueo transaccional serializan altas concurrentes y rechazan el sexto contacto activo. Se conserva como máximo un contacto principal activo. El borrado lógico también purga el teléfono cifrado; la eliminación de cuenta realiza la misma anonimización. La exportación de cuenta incluye los contactos y sus teléfonos descifrados para el titular.
+El móvil genera UUID v7. El teléfono E.164 se cifra AES-256-GCM con AAD v2 vinculada al propietario y al contacto; el HMAC utiliza una clave de propósito separado. La API descifra el teléfono únicamente para el titular autenticado sobre TLS. La base de datos y el servicio limitan la cuenta a cinco contactos activos y un contacto principal. El borrado lógico anonimiza los campos cifrados del teléfono. La exportación de datos personales incluye los contactos propios.
 
-## Mensaje para compartir por WhatsApp
+Estos contactos son personas de confianza elegidas por el usuario. No representan talleres, mecánicos, grúas, proveedores ni solicitudes de contratación.
 
-`POST /api/v1/emergency/share-message` acepta:
+## Seeds activos
 
-```json
-{
-  "vehicle_id": "UUID-del-vehiculo-propio",
-  "latitude": 12.136389,
-  "longitude": -86.251389,
-  "reference": "Frente al parque, una cuadra al sur"
-}
-```
+`npm run db:seed` se ejecuta con `DATABASE_MIGRATION_URL` y el rol `app_migrator`. En desarrollo y producción solo se cargan:
 
-El backend confirma que el vehículo pertenece al usuario, obtiene nombre y teléfono de la cuenta, construye un enlace de Google Maps y devuelve `message`, `map_url` y `whatsapp_url`. El texto contiene nombre, teléfono, vehículo, ubicación y referencia. No incluye placa ni VIN, no persiste la ubicación ni el texto y no envía el mensaje automáticamente; el usuario revisa y comparte mediante WhatsApp.
+- Marcas y modelos de vehículos.
+- Departamentos, regiones autónomas y municipios.
 
-## Migración y reversa
+Los seeds de desarrollo/producción no insertan tipos de asistencia ni especialidades mecánicas. Las fixtures de talleres permanecen aisladas en `NODE_ENV=test` y no se ejecutan en desarrollo o producción.
+
+## Migración e historial
 
 - Migración: `backend/prisma/migrations/20261104150000_emergency_catalogs/migration.sql`.
 - Reversa para pruebas aisladas: `backend/prisma/migrations/20261104150000_emergency_catalogs/rollback.sql`.
-- Catálogos territoriales y de asistencia se cargan por `npm run db:seed` con `DATABASE_MIGRATION_URL` y el rol `app_migrator`.
-- En producción no ejecutar `rollback.sql`; usar corrección hacia adelante y procedimiento de despliegue aprobado.
 
+Las tablas históricas de tipos de servicio/especialidades y los módulos B6–B10 se conservan en el repositorio y en la base de datos para evitar borrar datos o alterar el historial de migraciones. No están expuestos ni se alimentan desde los seeds activos.
 
-### Endurecimiento B5.1 de la verificación
-
-Los cambios de teléfono, categoría, cobertura territorial o fuente invalidan siempre la verificación previa mediante trigger PostgreSQL, incluidos cambios directos fuera de NestJS. Para una modificación y revalidación administrativa en una sola petición, el servicio ejecuta primero la modificación (que invalida) y después registra la verificación nueva en un segundo `UPDATE` dentro de la misma transacción.
+No ejecutar `rollback.sql` en producción. Cualquier eliminación futura de tablas históricas requerirá una migración independiente, revisión de dependencias/datos y respaldo previo.

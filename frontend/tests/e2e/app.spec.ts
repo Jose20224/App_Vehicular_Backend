@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 const user = {
   id: '018bcfe5-6800-7abc-8def-0123456789ab',
   display_name: 'Ana Pérez',
-  phone: '+50588881234',
-  email: null,
+  phone: null,
+  email: 'ana@example.com',
   role: 'user',
 };
 async function prepare(page: Page) {
@@ -13,10 +13,10 @@ async function prepare(page: Page) {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     let data: unknown = {};
-    if (path === '/auth/otp/request') data = { debug_code: '123456' };
-    else if (path === '/auth/otp/verify')
+    if (path === '/auth/email/login')
       data = {
         tokens: { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 900 },
+        is_new_user: false,
         user,
       };
     else if (path === '/auth/logout') data = {};
@@ -26,22 +26,6 @@ async function prepare(page: Page) {
       vehicles.push({ ...body, alias: body.nickname });
       data = vehicles.at(-1);
     } else if (path === '/vehicles') data = { items: vehicles, count: vehicles.length };
-    else if (path === '/catalogs/departments' || path === '/catalogs/specialties')
-      data = { items: [] };
-    else if (path === '/workshops/search')
-      data = {
-        items: [
-          {
-            id: 'one',
-            slug: 'primero',
-            name: 'Taller Patrocinado',
-            sponsored: true,
-            rating_average: 4.5,
-          },
-          { id: 'two', slug: 'segundo', name: 'Taller Orgánico A' },
-          { id: 'three', slug: 'tercero', name: 'Taller Orgánico B' },
-        ],
-      };
     else {
       await route.fulfill({
         status: 500,
@@ -56,14 +40,12 @@ async function prepare(page: Page) {
 async function login(page: Page) {
   await page.goto('/#/bienvenida');
   await page.getByRole('link', { name: /Comenzar/ }).click();
-  await page.getByLabel('Ocho dígitos de tu teléfono').fill('88881234');
-  await page.getByRole('button', { name: 'Enviar código' }).click();
-  await page.getByLabel('Código de verificación').fill('123456');
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Verificar y continuar' }).click();
+  await page.getByLabel('Correo electrónico').fill('ana@example.com');
+  await page.getByLabel('Contraseña').fill('Prueba123!');
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page.getByRole('heading', { name: 'Tu vehículo, al día' })).toBeVisible();
 }
-test('welcome, OTP and mobile empty dashboard', async ({ page }) => {
+test('welcome, email login and mobile empty dashboard', async ({ page }) => {
   await prepare(page);
   await login(page);
   await expect(page.getByRole('heading', { name: 'Aquí comienza tu garaje' })).toBeVisible();
@@ -87,18 +69,6 @@ test('creates a vehicle with a v7 id and actual DTO fields', async ({ page }) =>
     vehicle_type: 'automobile',
   });
 });
-test('keeps sponsored and organic order from the API', async ({ page }) => {
-  await prepare(page);
-  await login(page);
-  await page.getByRole('link', { name: 'Talleres', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Taller Orgánico B' })).toBeVisible();
-  await expect(page.locator('.workshop-body h3')).toHaveText([
-    'Taller Patrocinado',
-    'Taller Orgánico A',
-    'Taller Orgánico B',
-  ]);
-  await expect(page.getByText('Patrocinado', { exact: true })).toBeVisible();
-});
 test('logout purges private state and protected routes redirect', async ({ page }) => {
   await prepare(page);
   await login(page);
@@ -111,9 +81,10 @@ test('logout purges private state and protected routes redirect', async ({ page 
 });
 test('shows a useful API connection error', async ({ page }) => {
   await prepare(page);
-  await page.route('**/api/v1/auth/otp/request', (route) => route.abort());
+  await page.route('**/api/v1/auth/email/login', (route) => route.abort());
   await page.goto('/#/ingresar');
-  await page.getByLabel('Ocho dígitos de tu teléfono').fill('88881234');
-  await page.getByRole('button', { name: 'Enviar código' }).click();
-  await expect(page.getByRole('alert')).toContainText('No podemos conectar con el servidor');
+  await page.getByLabel('Correo electrónico').fill('ana@example.com');
+  await page.getByLabel('Contraseña').fill('Prueba123!');
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await expect(page.getByRole('alert')).toContainText('No se pudo conectar con el servidor');
 });

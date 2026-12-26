@@ -1,3 +1,5 @@
+> **Estado del producto:** fuera del alcance móvil vigente. No hay portal de dueños de talleres/proveedores ni administración comercial B11 en la API activa. Este documento se conserva como referencia histórica y no autoriza crear roles de negocio ni almacenar fichas de terceros en la app actual.
+
 # FASE B11: Portal de dueños y backoffice
 
 ## Dueños

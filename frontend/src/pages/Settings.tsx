@@ -6,7 +6,6 @@ import { api, deviceId } from '../api';
 import { AppUpdatePrompt } from '../components/AppUpdatePrompt';
 import { getInstalledAppInfo } from '../updater';
 import { useSession } from '../session';
-import { locate } from '../location';
 import type { AppNotification, Collection, Contact, Preferences, Profile } from '../models';
 import {
   Confirm,
@@ -59,7 +58,7 @@ function Settings() {
       <section className="profile-card">
         <span className="avatar">{user?.display_name[0]?.toUpperCase()}</span>
         <h2>{user?.display_name}</h2>
-        <p>{user?.phone || 'Cuenta verificada'}</p>
+        <p>{user?.email || user?.phone || 'Cuenta personal'}</p>
         <Link to="/ajustes/cuenta" className="text-button">
           Editar mi perfil
         </Link>
@@ -86,7 +85,7 @@ function Settings() {
         <Row
           icon="settings"
           title="Permisos de la app"
-          subtitle="Ubicación y acceso a funciones"
+          subtitle="Archivos y notificaciones"
           to="/ajustes/permisos"
         />
         <Row icon="shield" title="Seguridad de la sesión" to="/ajustes/seguridad" />
@@ -149,7 +148,7 @@ function EditAccount() {
             void action.run(async () => {
               const next = await api<Profile>('/me', {
                 method: 'PATCH',
-                body: { display_name: f.display_name, ...(f.email ? { email: f.email } : {}) },
+                body: { display_name: f.display_name },
               });
               update(next);
               await cache.invalidateQueries({ queryKey: ['api'] });
@@ -166,14 +165,15 @@ function EditAccount() {
               defaultValue={query.data?.display_name || user?.display_name}
             />
           </label>
-          <label>
-            Correo electrónico
-            <input type="email" name="email" defaultValue={query.data?.email || ''} />
-          </label>
-          <label>
-            Teléfono verificado
-            <input disabled value={query.data?.phone || user?.phone || ''} />
-          </label>
+          <div className="stack">
+            <span className="fine">Correo de acceso</span>
+            <p>{query.data?.email || 'No has vinculado un correo electrónico.'}</p>
+            <small className="fine">Para cambiar el correo será necesario verificar la nueva dirección. Esa función todavía no está habilitada.</small>
+          </div>
+          <div className="stack">
+            <span className="fine">Teléfono (opcional)</span>
+            <p>{query.data?.phone || 'No has agregado un teléfono. No lo necesitas para acceder con correo.'}</p>
+          </div>
           <Submit pending={action.pending}>Guardar cambios</Submit>
         </form>
       )}
@@ -564,29 +564,8 @@ function Sync() {
   );
 }
 function Permissions() {
-  const action = useAction();
-  const [location, setLocation] = useState(false);
   return (
     <Page title="Permisos de la aplicación">
-      <Row
-        icon="location"
-        title="Ubicación"
-        subtitle="Para talleres cercanos y solicitudes de auxilio"
-      />
-      <ErrorNotice error={action.error} />
-      {location && <p className="notice success">La ubicación está disponible.</p>}
-      <button
-        className="button full"
-        disabled={action.pending}
-        onClick={() =>
-          void action.run(async () => {
-            await locate();
-            setLocation(true);
-          })
-        }
-      >
-        Comprobar permiso de ubicación
-      </button>
       <section className="card">
         <h2>Documentos</h2>
         <p>

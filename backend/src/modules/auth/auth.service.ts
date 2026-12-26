@@ -24,7 +24,6 @@ import type { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { RequestOtpDto } from './dto/request-otp.dto';
 import type { RefreshTokenDto } from './dto/refresh-token.dto';
 import type { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
-import type { GoogleLoginDto } from './dto/google-login.dto';
 
 const OTP_REQUEST_COUNTER_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
@@ -537,6 +536,16 @@ export class AuthService {
   }
 
   async registerEmail(dto: RegisterEmailDto, request: Request): Promise<Record<string, unknown>> {
+    if (!dto.consent?.accepted) throw new ForbiddenException({
+      code: 'CONSENT_REQUIRED',
+      message: 'Debes aceptar la política de privacidad antes de crear la cuenta.',
+      details: { required_policy_version: this.config.value.consentPolicyVersion },
+    });
+    if (dto.consent.policy_version !== this.config.value.consentPolicyVersion) throw new ForbiddenException({
+      code: 'CONSENT_VERSION_MISMATCH',
+      message: 'La política de privacidad cambió. Actualiza la aplicación y revisa la versión vigente antes de continuar.',
+      details: { required_policy_version: this.config.value.consentPolicyVersion },
+    });
     const email = dto.email.trim().toLowerCase();
     const emailIndex = await this.crypto.blindIndex(email, 'users.email');
     const now = new Date();
@@ -617,8 +626,8 @@ export class AuthService {
           id: generateUuidV7(),
           userId: user.id,
           consentType: 'privacy_policy',
-          policyVersion: dto.consent?.policy_version || this.config.value.consentPolicyVersion,
-          accepted: true,
+          policyVersion: dto.consent.policy_version,
+          accepted: dto.consent.accepted,
           clientCapturedAt: null,
           receivedAt: now,
           source: 'mobile',
@@ -732,149 +741,6 @@ export class AuthService {
       return {
         tokens,
         is_new_user: false,
-        user: {
-          id: user.id,
-          email,
-          display_name: user.displayName,
-          role: user.role,
-          created_at: user.createdAt,
-        },
-      };
-    });
-  }
-
-  async loginGoogle(dto: GoogleLoginDto, request: Request): Promise<Record<string, unknown>> {
-    const email = dto.email.trim().toLowerCase();
-    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
-    const googleIndex = await this.crypto.blindIndex(dto.google_id, 'users.google_id');
-    const now = new Date();
-
-    const userAgent = String(request.headers['user-agent'] ?? '').slice(0, 512) || null;
-    const ipAddress = (request.ip ?? request.socket.remoteAddress ?? null)?.slice(0, 64) ?? null;
-    const encryptedIp = ipAddress ? await this.crypto.encrypt(ipAddress, 'consent_logs.ip_address') : null;
-    const encryptedUserAgent = userAgent ? await this.crypto.encrypt(userAgent, 'consent_logs.user_agent') : null;
-
-    return this.prisma.$transaction(async (tx) => {
-      let user = await tx.user.findFirst({
-        where: {
-          OR: [
-            { googleIdHmac: prismaBytes(googleIndex.digest) },
-            { emailHmac: prismaBytes(emailIndex.digest) },
-          ],
-          deletedAt: null,
-        },
-      });
-
-      let isNewUser = false;
-      if (!user) {
-        const encryptedEmail = await this.crypto.encrypt(email, 'users.email');
-        user = await tx.user.create({
-          data: {
-            id: generateUuidV7(),
-            googleIdHmac: prismaBytes(googleIndex.digest),
-            emailCiphertext: prismaBytes(encryptedEmail.ciphertext),
-            emailNonce: prismaBytes(encryptedEmail.nonce),
-            emailTag: prismaBytes(encryptedEmail.tag),
-            emailEncryptedDek: prismaBytes(encryptedEmail.encryptedDek),
-            emailKeyVersion: encryptedEmail.keyVersion,
-            emailHmac: prismaBytes(emailIndex.digest),
-            emailHmacKeyVersion: emailIndex.keyVersion,
-            displayName: dto.display_name.trim() || 'Usuario Google',
-            role: 'user',
-            status: 'active',
-            emailVerifiedAt: now,
-            lastLoginAt: now,
-          },
-        });
-        isNewUser = true;
-      } else {
-        if (user.status === 'deletion_pending' || user.status === 'deleted') {
-          throw new ConflictException({
-            code: 'ACCOUNT_DELETION_PENDING',
-            message: 'La cuenta está en proceso de eliminación.',
-            details: {},
-          });
-        }
-        if (user.status === 'suspended') {
-          throw new ForbiddenException({
-            code: 'ACCOUNT_SUSPENDED',
-            message: 'La cuenta está suspendida. Contacta con soporte.',
-            details: {},
-          });
-        }
-        user = await tx.user.update({
-          where: { id: user.id },
-          data: {
-            googleIdHmac: prismaBytes(googleIndex.digest),
-            lastLoginAt: now,
-            emailVerifiedAt: now,
-            updatedAt: now,
-          },
-        });
-      }
-
-      const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
-      if (existingDevice && existingDevice.userId !== user.id) {
-        throw new ConflictException({
-          code: 'DEVICE_ID_IN_USE',
-          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
-          details: {},
-        });
-      }
-      if (existingDevice) {
-        await tx.syncDevice.update({
-          where: { id: dto.device_id },
-          data: {
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
-            revokedAt: null,
-            deletedAt: null,
-            updatedAt: now,
-          },
-        });
-      } else {
-        await tx.syncDevice.create({
-          data: {
-            id: dto.device_id,
-            userId: user.id,
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
-          },
-        });
-      }
-
-      if (isNewUser) {
-        await tx.consentLog.create({
-          data: {
-            id: generateUuidV7(),
-            userId: user.id,
-            consentType: 'privacy_policy',
-            policyVersion: dto.consent?.policy_version || this.config.value.consentPolicyVersion,
-            accepted: true,
-            clientCapturedAt: null,
-            receivedAt: now,
-            source: 'mobile',
-            appVersion: dto.app_version,
-            ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
-            ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
-            ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
-            ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
-            ipKeyVersion: encryptedIp?.keyVersion,
-            userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
-            userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
-            userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
-            userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
-            userAgentKeyVersion: encryptedUserAgent?.keyVersion,
-          },
-        });
-      }
-
-      const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
-      return {
-        tokens,
-        is_new_user: isNewUser,
         user: {
           id: user.id,
           email,

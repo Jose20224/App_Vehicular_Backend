@@ -20,14 +20,12 @@ import { isUuidV7 } from '../../common/uuid-v7';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { FieldCryptoService } from '../../security/field-crypto.service';
 import { RemindersService } from '../reminders/reminders.service';
-import { AssistanceQueueService } from '../providers/assistance-queue.service';
-import { AssistanceRateLimitService } from '../providers/assistance-rate-limit.service';
 import type { SyncBootstrapQueryDto, SyncPullQueryDto, SyncStatusQueryDto } from './dto/sync-query.dto';
 import type { PushSyncDto, SyncMutationDto } from './dto/push-sync.dto';
 import type { SyncChannel } from './dto/sync-query.dto';
 
 type JsonObject = Record<string, unknown>;
-type SyncEntity = 'profile' | 'vehicle' | 'vehicle_document' | 'insurance_policy' | 'notification_preference' | 'emergency_contact' | 'assistance_request' | 'reminder';
+type SyncEntity = 'profile' | 'vehicle' | 'vehicle_document' | 'insurance_policy' | 'notification_preference' | 'emergency_contact' | 'reminder';
 type UserRow = Prisma.UserGetPayload<Prisma.UserDefaultArgs>;
 type VehicleRow = Prisma.VehicleGetPayload<Prisma.VehicleDefaultArgs>;
 type VehicleDocumentRow = Prisma.VehicleDocumentGetPayload<Prisma.VehicleDocumentDefaultArgs>;
@@ -37,15 +35,13 @@ type InsurancePolicyRow = Prisma.InsurancePolicyGetPayload<Prisma.InsurancePolic
 }>;
 type NotificationPreferenceRow = Prisma.NotificationPreferenceGetPayload<Prisma.NotificationPreferenceDefaultArgs>;
 type EmergencyContactRow = Prisma.EmergencyContactGetPayload<Prisma.EmergencyContactDefaultArgs>;
-type AssistanceRequestRow = Prisma.AssistanceRequestGetPayload<Prisma.AssistanceRequestDefaultArgs>;
 type ReminderRow = Prisma.ReminderGetPayload<Prisma.ReminderDefaultArgs>;
-type SyncEntityRow = UserRow | VehicleRow | VehicleDocumentRow | InsurancePolicyRow | NotificationPreferenceRow | EmergencyContactRow | AssistanceRequestRow | ReminderRow;
+type SyncEntityRow = UserRow | VehicleRow | VehicleDocumentRow | InsurancePolicyRow | NotificationPreferenceRow | EmergencyContactRow | ReminderRow;
 type ProcessedMutationRow = Prisma.ProcessedMutationGetPayload<Prisma.ProcessedMutationDefaultArgs>;
 type VehicleVinFields = Partial<Pick<Prisma.VehicleUncheckedCreateInput, 'vinCiphertext' | 'vinNonce' | 'vinTag' | 'vinEncryptedDek' | 'vinKeyVersion' | 'vinAadVersion' | 'vinHmac' | 'vinHmacKeyVersion'>>;
 type PolicyNumberFields = Partial<Pick<Prisma.InsurancePolicyUncheckedCreateInput, 'policyNumberCiphertext' | 'policyNumberNonce' | 'policyNumberTag' | 'policyNumberEncryptedDek' | 'policyNumberKeyVersion' | 'policyNumberAadVersion'>>;
 type PolicyClaimsPhoneFields = Partial<Pick<Prisma.InsurancePolicyUncheckedCreateInput, 'claimsPhoneCiphertext' | 'claimsPhoneNonce' | 'claimsPhoneTag' | 'claimsPhoneEncryptedDek' | 'claimsPhoneKeyVersion' | 'claimsPhoneAadVersion'>>;
 type EmergencyContactPhoneFields = Partial<Pick<Prisma.EmergencyContactUncheckedCreateInput, 'phoneCiphertext' | 'phoneNonce' | 'phoneTag' | 'phoneEncryptedDek' | 'phoneKeyVersion' | 'phoneAadVersion' | 'phoneHmac' | 'phoneHmacKeyVersion'>>;
-type AssistanceRequestPhoneFields = Partial<Pick<Prisma.AssistanceRequestUncheckedCreateInput, 'contactPhoneCiphertext' | 'contactPhoneNonce' | 'contactPhoneTag' | 'contactPhoneEncryptedDek' | 'contactPhoneKeyVersion' | 'contactPhoneAadVersion' | 'contactPhoneHmac' | 'contactPhoneHmacKeyVersion'>>;
 type MutationResult = {
   mutation_id: string; entity: string; id: string; status: 'applied' | 'conflict' | 'rejected';
   server_sync_version?: string | null; server_updated_at?: string | null;
@@ -59,24 +55,23 @@ type CursorPayload = {
 type BootstrapTokenPayload = { v: 1; kind: 'bootstrap'; userId: string; deviceId: string; bootstrapId: string; entityIndex: number; afterId: string | null; exp: number };
 
 const CHANNEL_TO_ENTITIES: Record<SyncChannel, SyncEntity[]> = {
-  all: ['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'assistance_request', 'reminder'],
+  all: ['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'reminder'],
   profile: ['profile'],
   vehicles: ['vehicle'],
   documents: ['vehicle_document'],
   policies: ['insurance_policy'],
   notification_preferences: ['notification_preference'],
   emergency_contacts: ['emergency_contact'],
-  assistance_requests: ['assistance_request'],
   reminders: ['reminder'],
 };
 const BOOTSTRAP_ENTITIES: SyncEntity[] = [
   'profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference',
-  'emergency_contact', 'assistance_request', 'reminder',
+  'emergency_contact', 'reminder',
 ];
 const ENTITY_DATA_KEY: Record<SyncEntity, string> = {
   profile: 'profile', vehicle: 'vehicles', vehicle_document: 'vehicle_documents',
   insurance_policy: 'insurance_policies', notification_preference: 'notification_preferences',
-  emergency_contact: 'emergency_contacts', assistance_request: 'assistance_requests', reminder: 'reminders',
+  emergency_contact: 'emergency_contacts', reminder: 'reminders',
 };
 const OVERLAP_VERSIONS = 5_000n;
 const CURSOR_VALIDITY_DAYS = 90;
@@ -87,9 +82,8 @@ const MAX_BATCH_MUTATIONS = 50;
 const MAX_MUTATION_BYTES = 256 * 1024;
 const MAX_BATCH_BYTES = MAX_BATCH_MUTATIONS * MAX_MUTATION_BYTES;
 const ALLOWED_VEHICLE_TYPES = new Set(['motorcycle', 'automobile', 'pickup', 'truck', 'bus', 'other']);
-const ALLOWED_DOCUMENT_TYPES = new Set(['poliza', 'circulacion', 'revision', 'licencia', 'otro']);
+const ALLOWED_DOCUMENT_TYPES = new Set(['poliza', 'circulacion', 'revision', 'otro']);
 const ALLOWED_OFFSETS = new Set([30, 15, 7, 1, 0]);
-const ACTIVE_ASSISTANCE_STATES = ['created', 'sent', 'accepted', 'en_camino'];
 
 @Injectable()
 export class SyncService {
@@ -98,8 +92,6 @@ export class SyncService {
     private readonly crypto: FieldCryptoService,
     private readonly reminders: RemindersService,
     private readonly config: AppConfigService,
-    private readonly assistanceQueue: AssistanceQueueService,
-    private readonly assistanceRateLimit: AssistanceRateLimitService,
   ) {}
 
   async status(user: AuthenticatedUser, query: SyncStatusQueryDto): Promise<Record<string, unknown>> {
@@ -153,12 +145,8 @@ export class SyncService {
       catalogs_endpoint: '/api/v1/catalogs/{name}',
       read_only_endpoints: ['/api/v1/reminders/schedule', '/api/v1/notifications'],
       excluded_from_push: [
-        'reminder', 'notification_log', 'insurer', 'emergency_number', 'service_type', 'specialty',
-        'department', 'municipality', 'vehicle_brand', 'vehicle_model', 'workshop', 'workshop_specialty',
-        'workshop_photo', 'service_offering', 'assistance_provider', 'review', 'review_reply',
-        'ad_plan', 'ad_slot', 'ad_campaign', 'ad_metric', 'payment', 'invoice', 'payment_proof',
-        'audit_log', 'admin_audit_log', 'business_claim', 'refresh_token', 'device_token', 'sync_device', 'processed_mutation',
-        'exchange_rate', 'consent_log',
+        'reminder', 'notification_log', 'insurer', 'emergency_number', 'vehicle_brand', 'vehicle_model',
+        'refresh_token', 'device_token', 'sync_device', 'processed_mutation', 'consent_log',
       ],
     };
   }
@@ -201,7 +189,7 @@ export class SyncService {
 
     const data: Record<string, unknown[]> = {
       profile: [], vehicles: [], vehicle_documents: [], insurance_policies: [],
-      notification_preferences: [], emergency_contacts: [], assistance_requests: [], reminders: [],
+      notification_preferences: [], emergency_contacts: [], reminders: [],
     };
     let remaining = limit;
     let nextEntityIndex = entityIndex;
@@ -372,12 +360,6 @@ export class SyncService {
       } else {
         result = await this.processMutation(user.id, body.device_id, mutation);
       }
-      // La mutación queda confirmada en PostgreSQL antes de encolar; el worker valida
-      // de nuevo el estado para evitar notificar cambios cancelados o ya procesados.
-      if (mutation.entity === 'assistance_request' && mutation.operation === 'upsert'
-        && result.status === 'applied' && result.server_data?.status === 'created') {
-        await this.assistanceQueue.enqueueRequest(mutation.id);
-      }
       priorResults.set(mutation.mutation_id, result);
       results.push(result);
     }
@@ -406,7 +388,6 @@ export class SyncService {
         UNION ALL SELECT sync_version FROM public.insurance_policies WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.notification_preferences WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.emergency_contacts WHERE user_id = ${userId}::uuid
-        UNION ALL SELECT sync_version FROM public.assistance_requests WHERE user_id = ${userId}::uuid
         UNION ALL SELECT sync_version FROM public.reminders WHERE user_id = ${userId}::uuid
       ) AS versions
     `);
@@ -458,16 +439,6 @@ export class SyncService {
       case 'insurance_policy': return this.prisma.insurancePolicy.findMany({ where: common, include: { insurer: true, document: true }, orderBy: { id: 'asc' }, take });
       case 'notification_preference': return this.prisma.notificationPreference.findMany({ where: common, orderBy: { id: 'asc' }, take });
       case 'emergency_contact': return this.prisma.emergencyContact.findMany({ where: common, orderBy: { id: 'asc' }, take });
-      case 'assistance_request': {
-        const active = await this.prisma.assistanceRequest.findMany({ where: { ...common, status: { in: ACTIVE_ASSISTANCE_STATES } }, orderBy: { id: 'asc' } });
-        const recentClosed = await this.prisma.assistanceRequest.findMany({
-          where: { ...common, status: { in: ['completed', 'cancelled'] } },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
-        });
-        const merged = [...new Map([...active, ...recentClosed].map((row) => [row.id, row])).values()]
-          .filter((row) => !afterId || row.id > afterId).sort((a, b) => a.id.localeCompare(b.id));
-        return merged.slice(0, take);
-      }
       case 'reminder': return this.prisma.reminder.findMany({ where: common, orderBy: { id: 'asc' }, take });
     }
   }
@@ -514,7 +485,6 @@ export class SyncService {
         case 'insurance_policy': rows = await this.prisma.insurancePolicy.findMany({ where: baseWhere as Prisma.InsurancePolicyWhereInput, include: { insurer: true, document: true }, orderBy: [{ syncVersion: 'asc' }, { id: 'asc' }], take }); break;
         case 'notification_preference': rows = await this.prisma.notificationPreference.findMany({ where: baseWhere as Prisma.NotificationPreferenceWhereInput, orderBy: [{ syncVersion: 'asc' }, { id: 'asc' }], take }); break;
         case 'emergency_contact': rows = await this.prisma.emergencyContact.findMany({ where: baseWhere as Prisma.EmergencyContactWhereInput, orderBy: [{ syncVersion: 'asc' }, { id: 'asc' }], take }); break;
-        case 'assistance_request': rows = await this.prisma.assistanceRequest.findMany({ where: baseWhere as Prisma.AssistanceRequestWhereInput, orderBy: [{ syncVersion: 'asc' }, { id: 'asc' }], take }); break;
         case 'reminder': rows = await this.prisma.reminder.findMany({ where: baseWhere as Prisma.ReminderWhereInput, orderBy: [{ syncVersion: 'asc' }, { id: 'asc' }], take }); break;
       }
       for (const row of rows) output.push({ entity, id: row.id, syncVersion: row.syncVersion, deletedAt: row.deletedAt, updatedAt: row.updatedAt, row });
@@ -535,7 +505,6 @@ export class SyncService {
       case 'insurance_policy': return this.serializePolicy(row as InsurancePolicyRow, db);
       case 'notification_preference': return this.serializePreference(row as NotificationPreferenceRow);
       case 'emergency_contact': return this.serializeEmergencyContact(row as EmergencyContactRow);
-      case 'assistance_request': return this.serializeAssistanceRequest(row as AssistanceRequestRow, db);
       case 'reminder': return this.serializeReminder(row as ReminderRow);
     }
   }
@@ -625,30 +594,6 @@ export class SyncService {
     return {
       id: row.id, name: row.name, relationship_label: row.relationshipLabel, phone_e164: phone,
       is_primary: row.isPrimary, created_at: row.createdAt.toISOString(), updated_at: row.updatedAt.toISOString(),
-      deleted_at: row.deletedAt?.toISOString() ?? null, sync_version: row.syncVersion.toString(),
-    };
-  }
-
-  private async serializeAssistanceRequest(row: AssistanceRequestRow, db: PrismaService | Prisma.TransactionClient): Promise<Record<string, unknown>> {
-    const phone = row.contactPhoneCiphertext && row.contactPhoneNonce && row.contactPhoneTag && row.contactPhoneEncryptedDek && row.contactPhoneKeyVersion
-      ? await this.crypto.decrypt({
-        ciphertext: Buffer.from(row.contactPhoneCiphertext), nonce: Buffer.from(row.contactPhoneNonce), tag: Buffer.from(row.contactPhoneTag),
-        encryptedDek: Buffer.from(row.contactPhoneEncryptedDek), keyVersion: row.contactPhoneKeyVersion, aadVersion: row.contactPhoneAadVersion ?? 2,
-      }, 'assistance_requests.contact_phone', { userId: row.userId, recordId: row.id }) : null;
-    const coords = await db.$queryRaw<Array<{ latitude: number | null; longitude: number | null }>>(Prisma.sql`
-      SELECT ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude
-      FROM public.assistance_requests WHERE id = ${row.id}::uuid AND user_id = ${row.userId}::uuid
-    `);
-    return {
-      id: row.id, vehicle_id: row.vehicleId, service_type_id: row.serviceTypeId,
-      assistance_provider_id: row.assistanceProviderId, issue_description: row.issueDescription, address_reference_text: row.addressReferenceText,
-      latitude: coords[0]?.latitude ?? null, longitude: coords[0]?.longitude ?? null,
-      department_id: row.departmentId, municipality_id: row.municipalityId,
-      contact_phone: phone, preferred_contact: row.preferredContact, status: row.status,
-      requested_at: row.requestedAt.toISOString(), sent_at: row.sentAt?.toISOString() ?? null,
-      accepted_at: row.acceptedAt?.toISOString() ?? null, en_camino_at: row.enRouteAt?.toISOString() ?? null,
-      completed_at: row.completedAt?.toISOString() ?? null, cancelled_at: row.cancelledAt?.toISOString() ?? null,
-      created_at: row.createdAt.toISOString(), updated_at: row.updatedAt.toISOString(),
       deleted_at: row.deletedAt?.toISOString() ?? null, sync_version: row.syncVersion.toString(),
     };
   }
@@ -828,7 +773,7 @@ export class SyncService {
     if (mutation.entity !== 'profile' && !isUuidV7(mutation.id)) {
       throw new BadRequestException({ code: 'ID_INVALID', message: 'Las entidades offline requieren UUID v7.', details: {} });
     }
-    if (!['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact', 'assistance_request'].includes(mutation.entity)) {
+    if (!['profile', 'vehicle', 'vehicle_document', 'insurance_policy', 'notification_preference', 'emergency_contact'].includes(mutation.entity)) {
       throw new UnprocessableEntityException({ code: 'ENTITY_NOT_SYNCABLE', message: 'La entidad no admite escritura mediante sincronización offline.', details: {} });
     }
 
@@ -873,11 +818,6 @@ export class SyncService {
       }
       case 'emergency_contact': {
         const result = await this.applyEmergencyContactMutation(tx, userId, mutation, clientTime);
-        row = result.row; isConflict = result.conflict;
-        break;
-      }
-      case 'assistance_request': {
-        const result = await this.applyAssistanceRequestMutation(tx, userId, mutation, clientTime);
         row = result.row; isConflict = result.conflict;
         break;
       }
@@ -949,18 +889,16 @@ export class SyncService {
   private async conflictOrOwned(tx: Prisma.TransactionClient, model: 'vehicle_document', id: string, userId: string): Promise<VehicleDocumentRow | null>;
   private async conflictOrOwned(tx: Prisma.TransactionClient, model: 'insurance_policy', id: string, userId: string): Promise<InsurancePolicyRow | null>;
   private async conflictOrOwned(tx: Prisma.TransactionClient, model: 'emergency_contact', id: string, userId: string): Promise<EmergencyContactRow | null>;
-  private async conflictOrOwned(tx: Prisma.TransactionClient, model: 'assistance_request', id: string, userId: string): Promise<AssistanceRequestRow | null>;
   private async conflictOrOwned(
     tx: Prisma.TransactionClient,
-    model: 'vehicle' | 'vehicle_document' | 'insurance_policy' | 'emergency_contact' | 'assistance_request',
+    model: 'vehicle' | 'vehicle_document' | 'insurance_policy' | 'emergency_contact',
     id: string,
     userId: string,
-  ): Promise<VehicleRow | VehicleDocumentRow | InsurancePolicyRow | EmergencyContactRow | AssistanceRequestRow | null> {
+  ): Promise<VehicleRow | VehicleDocumentRow | InsurancePolicyRow | EmergencyContactRow | null> {
     const record = model === 'vehicle' ? await tx.vehicle.findUnique({ where: { id } })
       : model === 'vehicle_document' ? await tx.vehicleDocument.findUnique({ where: { id } })
         : model === 'insurance_policy' ? await tx.insurancePolicy.findUnique({ where: { id } })
-          : model === 'emergency_contact' ? await tx.emergencyContact.findUnique({ where: { id } })
-            : await tx.assistanceRequest.findUnique({ where: { id } });
+          : await tx.emergencyContact.findUnique({ where: { id } });
     if (record && record.userId !== userId) throw new ConflictException({ code: 'ID_COLLISION', message: 'El identificador ya está ocupado por otro registro.', details: {} });
     return record;
   }
@@ -970,22 +908,11 @@ export class SyncService {
   }
 
   private async applyProfileMutation(tx: Prisma.TransactionClient, userId: string, data: JsonObject): Promise<UserRow> {
-    this.assertAllowedKeys(data, ['display_name', 'email']);
-    if (data.display_name === undefined && data.email === undefined) throw new BadRequestException({ code: 'EMPTY_PROFILE_UPDATE', message: 'Indica al menos un campo del perfil.', details: {} });
-    const update: Prisma.UserUpdateInput = {};
-    if (data.display_name !== undefined) update.displayName = this.ensureString(data.display_name, 'display_name', 1, 120, true)!;
-    if (data.email !== undefined) {
-      const email = this.ensureString(data.email, 'email', 3, 254, true)!.toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'El correo electrónico no tiene un formato válido.', details: {} });
-      const [encrypted, index] = await Promise.all([
-        this.crypto.encrypt(email, 'users.email'), this.crypto.blindIndex(email, 'users.email'),
-      ]);
-      Object.assign(update, {
-        emailCiphertext: prismaBytes(encrypted.ciphertext), emailNonce: prismaBytes(encrypted.nonce), emailTag: prismaBytes(encrypted.tag),
-        emailEncryptedDek: prismaBytes(encrypted.encryptedDek), emailKeyVersion: encrypted.keyVersion,
-        emailHmac: prismaBytes(index.digest), emailHmacKeyVersion: index.keyVersion,
-      });
-    }
+    this.assertAllowedKeys(data, ['display_name']);
+    if (data.display_name === undefined) throw new BadRequestException({ code: 'EMPTY_PROFILE_UPDATE', message: 'Indica el nombre para actualizar el perfil.', details: {} });
+    const update: Prisma.UserUpdateInput = {
+      displayName: this.ensureString(data.display_name, 'display_name', 1, 120, true)!,
+    };
     try {
       return await tx.user.update({ where: { id: userId }, data: update });
     } catch (error) { throw error; }
@@ -1389,149 +1316,5 @@ export class SyncService {
     return { row, conflict: false };
   }
 
-  private async applyAssistanceRequestMutation(
-    tx: Prisma.TransactionClient, userId: string, mutation: SyncMutationDto, clientTime: Date,
-  ): Promise<{ row: AssistanceRequestRow; conflict: boolean }> {
-    const data = mutation.data ?? {};
-    if (mutation.operation === 'delete') {
-      // Serializa la cancelación del conductor con las acciones por enlace del proveedor.
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.assistance_requests WHERE id = ${mutation.id}::uuid AND user_id = ${userId}::uuid FOR UPDATE`);
-    }
-    const existing = await this.conflictOrOwned(tx, 'assistance_request', mutation.id, userId);
-    if (existing?.deletedAt) throw new ConflictException({ code: 'RESOURCE_RETIRED', message: 'La solicitud de asistencia fue retirada y no puede reactivarse.', details: {} });
-    if (mutation.operation === 'delete') {
-      if (!existing) throw new NotFoundException({ code: 'RESOURCE_NOT_FOUND', message: 'No se encontró la solicitud de asistencia.', details: {} });
-      if (existing.status === 'cancelled') return { row: existing, conflict: false };
-      if (!['created', 'sent'].includes(existing.status)) throw new ConflictException({ code: 'INVALID_STATE_TRANSITION', message: 'La solicitud ya no se puede cancelar desde el dispositivo.', details: {} });
-      if (await this.checkLww(existing, clientTime)) return { row: existing, conflict: true };
-      const row = await tx.assistanceRequest.update({ where: { id: mutation.id }, data: { status: 'cancelled', cancelledAt: new Date() } });
-      await tx.assistanceRequestEvent.create({ data: { requestId: mutation.id, fromStatus: existing.status, toStatus: 'cancelled', actorType: 'driver', actorUserId: userId } });
-      await tx.assistanceActionToken.updateMany({ where: { requestId: mutation.id, usedAt: null }, data: { usedAt: new Date() } });
-      return { row, conflict: false };
-    }
-    this.assertAllowedKeys(data, [
-      'vehicle_id', 'service_type_id', 'issue_description', 'address_reference_text', 'latitude', 'longitude',
-      'department_id', 'municipality_id', 'contact_phone', 'preferred_contact',
-    ], existing ? [] : ['service_type_id', 'issue_description', 'address_reference_text']);
-    if (existing && existing.status !== 'created') throw new ConflictException({ code: 'INVALID_STATE_TRANSITION', message: 'La solicitud ya no admite cambios del conductor.', details: {} });
-    if (existing && await this.checkLww(existing, clientTime)) return { row: existing, conflict: true };
 
-    const vehicleId = data.vehicle_id === undefined ? existing?.vehicleId ?? null : this.ensureUuid(data.vehicle_id, 'vehicle_id');
-    if (!existing) await this.assistanceRateLimit.assertWithinLimit(tx, userId);
-    if (!existing || vehicleId !== existing.vehicleId) {
-      // Evita duplicar una solicitud activa por vehículo (o por cuenta cuando no se indicó vehículo).
-      // El índice parcial en PostgreSQL constituye la última barrera ante escrituras concurrentes.
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))::text AS lock_result`);
-      const duplicate = await tx.assistanceRequest.findFirst({
-        where: {
-          userId, vehicleId, deletedAt: null, status: { in: ACTIVE_ASSISTANCE_STATES },
-          ...(existing ? { id: { not: existing.id } } : {}),
-        },
-        select: { id: true },
-      });
-      if (duplicate) throw new ConflictException({
-        code: 'ASSISTANCE_ALREADY_SUBMITTED',
-        message: 'Ya existe una solicitud de asistencia activa para este vehículo.',
-        details: {},
-      });
-    }
-    if (vehicleId) {
-      const vehicle = await tx.vehicle.findFirst({ where: { id: vehicleId, userId, deletedAt: null }, select: { id: true } });
-      if (!vehicle) throw new BadRequestException({ code: 'RESOURCE_NOT_OWNED', message: 'El vehículo indicado no pertenece a la cuenta o está eliminado.', details: {} });
-    }
-    const serviceTypeId = data.service_type_id === undefined ? existing?.serviceTypeId : this.ensureUuid(data.service_type_id, 'service_type_id', true)!;
-    if (!serviceTypeId) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'service_type_id es obligatorio.', details: {} });
-    if (data.service_type_id !== undefined || !existing) {
-      const serviceType = await tx.serviceType.findFirst({ where: { id: serviceTypeId, isActive: true }, select: { id: true } });
-      if (!serviceType) throw new BadRequestException({ code: 'CATALOG_REFERENCE_INVALID', message: 'El tipo de servicio no existe o no está disponible.', details: {} });
-    }
-    const departmentId = data.department_id === undefined ? existing?.departmentId ?? null : this.ensureUuid(data.department_id, 'department_id');
-    const municipalityId = data.municipality_id === undefined ? existing?.municipalityId ?? null : this.ensureUuid(data.municipality_id, 'municipality_id');
-    if (municipalityId && !departmentId) throw new BadRequestException({ code: 'CATALOG_REFERENCE_INVALID', message: 'Un municipio requiere su departamento.', details: {} });
-    if (departmentId) {
-      const department = await tx.department.findFirst({ where: { id: departmentId, isActive: true }, select: { id: true } });
-      if (!department) throw new BadRequestException({ code: 'CATALOG_REFERENCE_INVALID', message: 'El departamento no está disponible.', details: {} });
-    }
-    if (municipalityId) {
-      if (!departmentId) throw new BadRequestException({ code: 'CATALOG_REFERENCE_INVALID', message: 'Un municipio requiere su departamento.', details: {} });
-      const municipality = await tx.municipality.findFirst({ where: { id: municipalityId, departmentId, isActive: true }, select: { id: true } });
-      if (!municipality) throw new BadRequestException({ code: 'CATALOG_REFERENCE_INVALID', message: 'El municipio no pertenece al departamento indicado.', details: {} });
-    }
-    const issueDescription = data.issue_description === undefined ? existing?.issueDescription : this.ensureString(data.issue_description, 'issue_description', 1, 1000, true);
-    const addressReference = data.address_reference_text === undefined ? existing?.addressReferenceText : this.ensureString(data.address_reference_text, 'address_reference_text', 1, 300, true);
-    if (!issueDescription || !addressReference) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'La descripción y referencia de ubicación son obligatorias.', details: {} });
-    const preferredContact = data.preferred_contact === undefined ? existing?.preferredContact ?? 'whatsapp' : data.preferred_contact;
-    if (!['whatsapp', 'call', 'in_app'].includes(String(preferredContact))) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'preferred_contact no es válido.', details: {} });
-
-    let phoneFields: AssistanceRequestPhoneFields = {};
-    if (data.contact_phone !== undefined) {
-      if (data.contact_phone === null || data.contact_phone === '') {
-        phoneFields = { contactPhoneCiphertext: null, contactPhoneNonce: null, contactPhoneTag: null, contactPhoneEncryptedDek: null, contactPhoneKeyVersion: null, contactPhoneAadVersion: null, contactPhoneHmac: null, contactPhoneHmacKeyVersion: null };
-      } else {
-        const phone = this.ensureString(data.contact_phone, 'contact_phone', 8, 16, true)!.replace(/[\s()-]/g, '');
-        if (!/^\+[1-9][0-9]{7,14}$/.test(phone)) throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'contact_phone debe usar formato E.164.', details: {} });
-        const [encrypted, index] = await Promise.all([
-          this.crypto.encrypt(phone, 'assistance_requests.contact_phone', { userId, recordId: mutation.id }),
-          this.crypto.blindIndex(phone, 'assistance_requests.contact_phone'),
-        ]);
-        phoneFields = {
-          contactPhoneCiphertext: prismaBytes(encrypted.ciphertext), contactPhoneNonce: prismaBytes(encrypted.nonce), contactPhoneTag: prismaBytes(encrypted.tag),
-          contactPhoneEncryptedDek: prismaBytes(encrypted.encryptedDek), contactPhoneKeyVersion: encrypted.keyVersion,
-          contactPhoneAadVersion: encrypted.aadVersion ?? 2, contactPhoneHmac: prismaBytes(index.digest), contactPhoneHmacKeyVersion: index.keyVersion,
-        };
-      }
-    }
-    let coordinates: { latitude: number; longitude: number } | null = null;
-    if (data.latitude !== undefined || data.longitude !== undefined) {
-      if (data.latitude === null && data.longitude === null) coordinates = null;
-      else {
-        if (data.latitude === null || data.longitude === null || data.latitude === undefined || data.longitude === undefined) {
-          throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'latitude y longitude deben enviarse juntas o ambas ser null.', details: {} });
-        }
-        if (typeof data.latitude !== 'number' || typeof data.longitude !== 'number') {
-          throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'latitude y longitude deben ser números.', details: {} });
-        }
-        const latitude = data.latitude; const longitude = data.longitude;
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-          throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Las coordenadas geográficas están fuera de rango.', details: {} });
-        }
-        coordinates = { latitude, longitude };
-      }
-    }
-
-    let row: AssistanceRequestRow;
-    if (!existing) {
-      row = await tx.assistanceRequest.create({ data: {
-        id: mutation.id, userId, vehicleId, serviceTypeId, issueDescription, addressReferenceText: addressReference,
-        departmentId, municipalityId, preferredContact: preferredContact as string, status: 'created', ...phoneFields,
-      } });
-      await tx.assistanceRequestEvent.create({ data: { requestId: mutation.id, fromStatus: null, toStatus: 'created', actorType: 'driver', actorUserId: userId } });
-    } else {
-      row = await tx.assistanceRequest.update({ where: { id: mutation.id }, data: {
-        ...(data.vehicle_id !== undefined ? { vehicleId } : {}),
-        ...(data.service_type_id !== undefined ? { serviceTypeId } : {}),
-        ...(data.issue_description !== undefined ? { issueDescription } : {}),
-        ...(data.address_reference_text !== undefined ? { addressReferenceText: addressReference } : {}),
-        ...(data.department_id !== undefined || data.municipality_id !== undefined ? { departmentId, municipalityId } : {}),
-        ...(data.preferred_contact !== undefined ? { preferredContact: preferredContact as string } : {}),
-        ...phoneFields,
-      } });
-    }
-    if (data.latitude !== undefined || data.longitude !== undefined) {
-      if (coordinates) {
-        await tx.$executeRaw(Prisma.sql`
-          UPDATE public.assistance_requests
-          SET location = ST_SetSRID(ST_MakePoint(${coordinates.longitude}, ${coordinates.latitude}), 4326)::geography
-          WHERE id = ${mutation.id}::uuid AND user_id = ${userId}::uuid
-        `);
-      } else {
-        await tx.$executeRaw(Prisma.sql`
-          UPDATE public.assistance_requests SET location = NULL
-          WHERE id = ${mutation.id}::uuid AND user_id = ${userId}::uuid
-        `);
-      }
-      row = await tx.assistanceRequest.findFirstOrThrow({ where: { id: mutation.id, userId } });
-    }
-    return { row, conflict: false };
-  }
 }

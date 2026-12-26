@@ -13,11 +13,12 @@ interface AdminRequest {
 }
 
 const TABLES: Record<string, string> = {
-  workshop: 'workshops', provider: 'assistance_providers', review: 'reviews', review_report: 'review_reports',
-  emergency_number: 'emergency_numbers', ad_payment: 'ad_payments', ad_plan: 'ad_plans', ad_slot: 'ad_slots',
-  business_claim: 'business_claims', user: 'users',
-  'vehicle-brands': 'vehicle_brands', 'vehicle-models': 'vehicle_models', insurers: 'insurers',
-  'service-types': 'service_types', specialties: 'specialties', departments: 'departments', municipalities: 'municipalities',
+  emergency_number: 'emergency_numbers',
+  'vehicle-brands': 'vehicle_brands',
+  'vehicle-models': 'vehicle_models',
+  insurers: 'insurers',
+  departments: 'departments',
+  municipalities: 'municipalities',
 };
 
 @Injectable()
@@ -64,21 +65,18 @@ export class AdminAuditInterceptor implements NestInterceptor {
 
   private target(path: string, params: Record<string, string>, body: Record<string, unknown>): { type: string; table?: string; id?: string; keyColumn?: 'id' | 'code' } {
     const matches: Array<[RegExp, string, string]> = [
-      [/\/workshops\/([^/]+)\/status$/, 'workshop', 'id'],
-      [/\/assistance-providers\/([^/]+)\/status$/, 'provider', 'id'],
-      [/\/admin\/reviews\/([^/]+)\/moderation$/, 'review', 'reviewId'],
-      [/\/admin\/reviews\/reports\/([^/]+)$/, 'review_report', 'reportId'],
       [/\/admin\/emergency-numbers\/([^/]+)$/, 'emergency_number', 'id'],
+#<<<<<<< feature/free-access-no-payments
+=======
       [/\/ads\/admin\/payments\/([^/]+)\/(?:approve|reject)$/, 'ad_payment', 'id'],
       [/\/admin\/business-claims\/([^/]+)$/, 'business_claim', 'id'],
       [/\/admin\/users\/([^/]+)\/business-role$/, 'user', 'id'],
+#>>>>>>> main
     ];
     for (const [pattern, type, param] of matches) {
       const match = path.match(pattern);
       if (match) return { type, table: type, id: param ? params[param] ?? match[1] : undefined };
     }
-    if (/\/ads\/admin\/plans$/.test(path) && typeof body.code === 'string') return { type: 'ad_plan', table: 'ad_plan', id: body.code, keyColumn: 'code' };
-    if (/\/ads\/admin\/slots$/.test(path) && typeof body.code === 'string') return { type: 'ad_slot', table: 'ad_slot', id: body.code, keyColumn: 'code' };
     if (/\/admin\/catalogs\/active$/.test(path) && typeof body.catalog === 'string' && typeof body.item_id === 'string') return { type: body.catalog, table: body.catalog, id: body.item_id };
     return { type: path.split('/').filter(Boolean).slice(-2, -1)[0] ?? 'admin_action' };
   }
