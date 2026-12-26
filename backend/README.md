@@ -2,22 +2,19 @@
 
 > La API ahora está en `backend/`. Los comandos npm de este documento se ejecutan desde esta carpeta. Para infraestructura y arranque del proyecto completo, consultar [el README principal](../README.md). Los contratos compartidos están en [../docs](../docs/README.md).
 
-Backend de la aplicación móvil gratuita de gestión vehicular y asistencia en carretera para Nicaragua.
+Backend de la aplicación móvil de gestión vehicular para conductores y propietarios de vehículos en Nicaragua.
 
-## Etapa gratuita actual
+## Alcance activo del producto
 
-La aplicación, el registro de conductores, el directorio orgánico y la creación de fichas estándar de taller/proveedor no requieren pago. La verificación administrativa de negocios es un control de calidad, no una suscripción. Las ofertas de servicio contienen rangos estimados; el pago del trabajo se acuerda directamente entre el conductor y el negocio, fuera de la aplicación.
+El producto actual es exclusivamente la aplicación móvil del conductor/propietario. Sus cuentas guardan datos propios, vehículos, licencias y otros documentos, pólizas, fechas de vencimiento, recordatorios, preferencias y contactos personales de emergencia.
 
-La variable opcional `MONETIZATION_ENABLED` tiene valor predeterminado `false`. Mientras esté deshabilitada:
-- todas las rutas `/ads/*` responden `503 MONETIZATION_DISABLED`;
-- no se programan tareas diarias de campañas ni recordatorios de pagos B2B;
-- los talleres aparecen en el directorio con orden orgánico;
-- el inicio de la app no consulta espacios patrocinados.
+No forman parte del producto activo los perfiles de mecánicos/talleres/proveedores, directorios comerciales, solicitudes de servicio, reseñas, anuncios, suscripciones, pagos ni facturación B2B. Los módulos B6–B10 están desconectados del montaje de la API y de las pantallas móviles; se conservan sus archivos y migraciones como referencia futura.
 
-B9/B10 y sus migraciones se conservan para una fase comercial futura. No borrar ni revertir esas tablas para desactivar la monetización. Consulta [docs/free-stage-policy.md](../docs/free-stage-policy.md).
+La variable `MONETIZATION_ENABLED` sigue en `false` por defecto y los endpoints publicitarios no se montan en el módulo principal. Las rutas activas de sincronización solo admiten entidades del conductor y sus vehículos; no incluyen solicitudes de asistencia.
 
-El teléfono personal no es obligatorio para autenticación por correo o Google. Un teléfono de contacto de un proveedor de asistencia es un dato comercial separado y puede seguir siendo necesario para que el conductor pueda contactar al proveedor.
+Las tablas y migraciones históricas de B6–B10 que ya existen en Supabase no se borran automáticamente. No se exponen mediante la API activa ni se aceptan nuevas mutaciones para esos dominios. Su eliminación física requerirá una migración separada y una revisión del contenido existente.
 
+La autenticación por correo o Google no debe exigir un teléfono personal cuando el método de acceso no lo necesita.
 
 ## Dependencias y auditoría
 
