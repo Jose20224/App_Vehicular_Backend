@@ -375,7 +375,7 @@ export class WorkshopsService {
     let cacheKey: string | null = null;
     try {
       cacheVersion = (await this.redis.client.get('directory:workshops:version')) ?? '0';
-      cacheKey = `directory:workshops:${cacheVersion}:${createHash('sha256').update(JSON.stringify(normalizedQuery)).digest('hex')}`;
+      cacheKey = `directory:workshops:${cacheVersion}:${createHash('sha256').update(JSON.stringify({ ...normalizedQuery, monetization_enabled: process.env.MONETIZATION_ENABLED?.trim().toLowerCase() === 'true' })).digest('hex')}`;
       const cached = await this.redis.client.get(cacheKey);
       if (cached) return JSON.parse(cached) as Record<string, unknown>;
     } catch {
@@ -397,8 +397,7 @@ export class WorkshopsService {
     if (normalizedQuery.q) where.push(Prisma.sql`w.search_document @@ plainto_tsquery('simple', ${normalizedQuery.q})`);
     if (query.open_now) where.push(Prisma.sql`public.workshop_is_open_now(w.weekly_schedule, clock_timestamp())`);
 
-    // Hook B9: actualmente FALSE. B9 reemplazará este literal por la existencia
-    // de una campaña activa, aprobada y pagada, sin alterar las puntuaciones.
+    // Los anuncios patrocinados solo pueden influir en el directorio si la etapa comercial está habilitada.
     const distanceSelect = hasPoint ? Prisma.sql`ST_Distance(w.location, ${point})` : Prisma.sql`NULL::double precision`;
     const rows = await this.prisma.$queryRaw<WorkshopSearchRow[]>(Prisma.sql`
       SELECT w.id, w.slug,
@@ -418,6 +417,7 @@ export class WorkshopsService {
           AND (c.municipality_id IS NULL OR c.municipality_id = w.municipality_id)
           AND slot.code IN ('sponsored_result', 'premium_profile')
           AND c.status = 'active' AND c.sponsored AND c.payment_confirmed_at IS NOT NULL
+          AND ${process.env.MONETIZATION_ENABLED?.trim().toLowerCase() === 'true'}::boolean
           AND c.starts_at <= clock_timestamp() AND c.ends_at > clock_timestamp()
         ORDER BY c.last_served_at ASC NULLS FIRST, c.id ASC
         LIMIT 1
