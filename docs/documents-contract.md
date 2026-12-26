@@ -95,4 +95,4 @@ La URL GET firmada dura 10 minutos. La URL PUT dura 5 minutos. Mientras una URL 
 
 Los errores mantienen el envelope global `{code, message, details, request_id}` y mensajes en español.
 
-**Nota de alcance:** `VehicleDocument.vehicle_id` es obligatorio en B3. La posible excepción de licencia personal queda registrada como F-054 para decisión posterior.
+**Decisión de producto:** `VehicleDocument.vehicle_id` continúa siendo obligatorio. La licencia de conducir es personal y no se registra en esta tabla; las nuevas altas `licencia` están bloqueadas. La entidad `user_documents` se implementará en una fase aditiva posterior, según [personal-documents-scope.md](personal-documents-scope.md).
