@@ -17,6 +17,8 @@ Todas las rutas, salvo las marcadas públicas, requieren `Authorization: Bearer 
 | Catálogos | `GET /catalogs/vehicle-brands`, `GET /catalogs/vehicle-models`, `GET /catalogs/insurers`, `GET /catalogs/emergency-numbers` |
 | Sincronización del usuario | `GET /sync/status`, `GET /sync/bootstrap`, `GET /sync/pull`, `POST /sync/push` |
 
+La licencia de conducir pertenece al titular, no a un vehículo. No se debe usar `/vehicles/:vehicleId/documents` para crear una licencia. La entidad y las rutas `/me/documents` están propuestas en [personal-documents-scope.md](personal-documents-scope.md) y aún no están implementadas.
+
 ## Alcance excluido
 
 No mostrar ni consumir rutas de talleres, mecánicos, proveedores de asistencia, contratación de servicios, reseñas, publicidad, pagos ni facturación B2B. Los módulos B6–B10 quedan fuera del montaje de la API y del enrutamiento móvil. No existe alta ni promoción de roles `workshop_owner` o `provider_owner` en esta aplicación.
