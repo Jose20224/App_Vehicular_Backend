@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ReminderProcessor } from '../../src/modules/reminders/reminder.processor';
 import type { PrismaService } from '../../src/database/prisma.service';
 import type { FcmService } from '../../src/modules/reminders/fcm.service';

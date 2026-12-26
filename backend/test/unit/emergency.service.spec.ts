@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ConflictException } from '@nestjs/common';
 import { EmergencyService } from '../../src/modules/emergency/emergency.service';
 import type { PrismaService } from '../../src/database/prisma.service';

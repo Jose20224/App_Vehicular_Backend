@@ -2,6 +2,7 @@
   "name": "vehicular-assistance-api",
   "version": "0.1.2",
   "private": true,
+  "type": "module",
   "description": "API de gestión vehicular y asistencia en carretera para Nicaragua",
   "license": "UNLICENSED",
   "engines": {

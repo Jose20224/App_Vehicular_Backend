@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { CatalogsService } from '../../src/modules/catalogs/catalogs.service';
 import type { PrismaService } from '../../src/database/prisma.service';
 

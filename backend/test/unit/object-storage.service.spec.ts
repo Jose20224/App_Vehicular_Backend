@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ObjectStorageService } from '../../src/storage/object-storage.service';
 import type { AppConfigService } from '../../src/config/config.module';
 

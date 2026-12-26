@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { BadRequestException, Body, Controller, INestApplication, Post } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { IsInt, Min } from 'class-validator';

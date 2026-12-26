@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { CatalogsController } from '../../src/modules/catalogs/catalogs.controller';
 import type { CatalogsService } from '../../src/modules/catalogs/catalogs.service';
 

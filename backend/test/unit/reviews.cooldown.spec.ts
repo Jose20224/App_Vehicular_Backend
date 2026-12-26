@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ConflictException } from '@nestjs/common';
 import { ReviewsService } from '../../src/modules/reviews/reviews.service';
 

@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { TooManyRequestsException } from '../../src/common/exceptions/too-many-requests.exception';
 import type { Request } from 'express';

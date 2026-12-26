@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ConflictException } from '@nestjs/common';
 import { AdCampaignStatus, AdMetricEventType } from '../../src/generated/prisma/client';
 import { AdsService } from '../../src/modules/ads/ads.service';

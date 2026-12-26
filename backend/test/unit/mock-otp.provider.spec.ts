@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { MockOtpProvider } from '../../src/modules/auth/providers/mock-otp.provider';
 import type { AppConfigService } from '../../src/config/config.module';
 

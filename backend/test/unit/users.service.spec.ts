@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { UsersService } from '../../src/modules/users/users.service';
 import type { PrismaService } from '../../src/database/prisma.service';

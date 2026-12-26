@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../src/generated/prisma/client';
 import { VEHICLE_INCLUDE, VehiclesService } from '../../src/modules/vehicles/vehicles.service';

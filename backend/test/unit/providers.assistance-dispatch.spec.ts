@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ProvidersService } from '../../src/modules/providers/providers.service';
 import { MockAssistanceNotificationAdapter } from '../../src/modules/providers/assistance-notification.adapter';
 import type { PrismaService } from '../../src/database/prisma.service';

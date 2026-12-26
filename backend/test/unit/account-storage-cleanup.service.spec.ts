@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { AccountStorageCleanupService } from '../../src/security/account-storage-cleanup.service';
 import type { AppConfigService } from '../../src/config/config.module';
 

@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { FieldCryptoService } from '../../src/security/field-crypto.service';
 import type { AppConfigService } from '../../src/config/config.module';
 import type { PrismaService } from '../../src/database/prisma.service';
