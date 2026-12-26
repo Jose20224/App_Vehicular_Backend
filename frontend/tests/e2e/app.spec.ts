@@ -19,11 +19,6 @@ async function prepare(page: Page) {
         is_new_user: false,
         user,
       };
-    else if (path === '/auth/otp/verify')
-      data = {
-        tokens: { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 900 },
-        user,
-      };
     else if (path === '/auth/logout') data = {};
     else if (path === '/vehicles' && req.method() === 'POST') {
       const body = req.postDataJSON();
