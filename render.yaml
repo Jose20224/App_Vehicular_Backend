@@ -85,18 +85,10 @@ services:
         value: 2592000
       - key: LOG_LEVEL
         value: info
-      - key: APP_ANDROID_LATEST_VERSION
-        sync: false
-      - key: APP_ANDROID_LATEST_VERSION_CODE
-        sync: false
+      # GitHub Releases is the source of truth for published Android versions.
+      # Keep only rollout policy in Render; per-release metadata is no longer configured here.
       - key: APP_ANDROID_MIN_VERSION_CODE
         value: "1"
-      - key: APP_ANDROID_APK_URL
-        sync: false
-      - key: APP_ANDROID_APK_SHA256
-        sync: false
-      - key: APP_ANDROID_RELEASE_NOTES
-        sync: false
       - key: APP_ANDROID_FORCE_UPDATE
         value: "false"
 
