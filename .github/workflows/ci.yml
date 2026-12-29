@@ -102,3 +102,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Sincronizar Capacitor Android
+        run: NODE_OPTIONS=--experimental-strip-types npx cap sync android
