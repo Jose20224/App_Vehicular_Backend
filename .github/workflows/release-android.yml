@@ -187,10 +187,11 @@ jobs:
             exit 1
           fi
 
-          PACKAGE_LINE="$("$AAPT" dump badging "$APK_SRC" | grep -m1 "^package:")"
-          APK_PACKAGE="$(sed -nE "s/^package: name='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-          APK_VERSION_CODE="$(sed -nE "s/.*versionCode='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
-          APK_VERSION_NAME="$(sed -nE "s/.*versionName='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
+          BADGING="$("$AAPT" dump badging "$APK_SRC")"
+          PACKAGE_LINE="$(printf '%s\n' "$BADGING" | grep "^package:" | head -n 1)"
+          APK_PACKAGE="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$PACKAGE_LINE")"
+          APK_VERSION_CODE="$(sed -nE "s/.*versionCode='([^']+)'.*/\1/p" <<< "$PACKAGE_LINE")"
+          APK_VERSION_NAME="$(sed -nE "s/.*versionName='([^']+)'.*/\1/p" <<< "$PACKAGE_LINE")"
 
           if [[ "$APK_PACKAGE" != "ni.registro.app" ]]; then
             echo "::error::El APK tiene un applicationId inesperado: $APK_PACKAGE"
