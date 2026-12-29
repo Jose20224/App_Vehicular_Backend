@@ -1,65 +1,71 @@
-# Control de versiones y actualizaciones Android (fase de pruebas)
+# Actualizaciones Android desde GitHub Releases
 
-Esta guía describe cómo publicar nuevas versiones de prueba del APK de **Registro S.A.** usando **GitHub Releases** (gratis, HTTPS e inmutable) y **Render** como API de consulta de versión.
+El backend consulta automáticamente los Releases publicados de este repositorio:
+
+`Jose20224/App_Vehicular_Backend`
+
+No se necesita actualizar en Render la versión, el enlace del APK, el SHA-256 ni las notas de cada publicación.
 
 ## Cómo funciona para el tester
 
-1. Al abrir la app con conexión a Internet (o al pulsar **Buscar actualizaciones** en **Mi cuenta**), el cliente consulta:
+1. Al abrir la aplicación con conexión o al pulsar **Mi cuenta → Buscar actualizaciones**, el cliente consulta:
    `GET /api/v1/app/version?platform=android&channel=stable&current_version=<versionName>&version_code=<versionCode>`
-2. Si existe un `version_code` mayor al instalado:
-   - Se muestra un aviso claro con la versión instalada, la nueva versión y las notas de cambios.
-   - Si `force_update` es `true` (o el `version_code` instalado es menor que `APP_ANDROID_MIN_VERSION_CODE`), el aviso es obligatorio.
-   - Si es opcional, el tester puede pulsar **Más tarde** (no se repetirá para esa misma versión, pero seguirá disponible en **Mi cuenta → Buscar actualizaciones**).
-3. Al pulsar **Descargar e instalar**:
-   - En Android se verifica el permiso **Instalar apps desconocidas**. Si falta, se abre el ajuste exacto de Android para habilitarlo.
-   - El APK se descarga únicamente por **HTTPS** (incluyendo redirecciones de GitHub Releases) hacia `cache/updates/`.
-   - Se verifica el hash **SHA-256** antes de abrir el instalador nativo de Android (si no coincide, se borra el archivo).
-   - Android muestra el botón final **Actualizar / Instalar** (la instalación silenciosa sin confirmación solo existe en Google Play Store o MDM).
-   - Como los tokens de sesión se guardan en memoria, al reiniciarse la app el tester podría tener que iniciar sesión nuevamente con OTP.
+2. El backend consulta los Releases de GitHub, ignora los borradores y lee `latest-android.json` del Release publicado más reciente.
+3. El backend valida el canal, la versión, el código Android, el tag, el archivo APK, el enlace de descarga y el SHA-256.
+4. Si el `version_code` publicado es mayor al instalado, la aplicación muestra las notas y permite descargar el APK.
+5. Android solicita confirmar la instalación. La app no instala silenciosamente.
 
-## Cómo publicar una nueva versión (paso a paso)
+El backend mantiene el último manifiesto válido en memoria durante cinco minutos para evitar consultar GitHub en cada solicitud. Si GitHub deja de responder temporalmente, puede continuar utilizando el último manifiesto válido en caché.
 
-1. **Sincronizar versión** en `package.json`, `backend/package.json`, `frontend/package.json` y `frontend/android/app/build.gradle`:
+## Cómo publicar una nueva versión
+
+1. Desde la raíz del repositorio, sincroniza las versiones:
    ```powershell
-   node scripts/sync-version.mjs 0.1.1
+   node scripts/sync-version.mjs 0.1.3
    ```
-   *(El `versionCode` aumenta automáticamente de 1 en 1; también puedes indicar `--code 2`.)*
+   El script incrementa `versionCode` automáticamente. También puedes indicar un código explícito mayor con `--code`.
 
-2. **Confirmar y crear tag Git**:
+2. Confirma los archivos de versión y crea el tag:
    ```powershell
    git add package.json backend/package.json frontend/package.json frontend/android/app/build.gradle
-   git commit -m "chore: release 0.1.1"
-   git tag v0.1.1
+   git commit -m "chore: release 0.1.3"
+   git tag v0.1.3
    git push origin main --tags
    ```
 
-3. **GitHub Actions (`.github/workflows/release-android.yml`)** compilará automáticamente el APK y publicará en **GitHub Releases**:
-   - `Registro-0.1.1.apk`
-   - `Registro-0.1.1.apk.sha256`
-   - `latest-android.json` (incluye `apk_url` y `apk_sha256`).
+3. GitHub Actions compilará el APK y publicará estos tres archivos en el Release:
+   - `Registro-0.1.3.apk`
+   - `Registro-0.1.3.apk.sha256`
+   - `latest-android.json`
 
-4. **Actualizar variables en Render** (en el servicio `vehicular-api-test` → *Environment*):
-   - `APP_ANDROID_LATEST_VERSION`: `0.1.1`
-   - `APP_ANDROID_LATEST_VERSION_CODE`: `2`
-   - `APP_ANDROID_MIN_VERSION_CODE`: `1` *(súbelo a `2` solo si quieres obligar a todos los testers a actualizar)*
-   - `APP_ANDROID_APK_URL`: URL HTTPS de `Registro-0.1.1.apk` en GitHub Releases
-   - `APP_ANDROID_APK_SHA256`: hash de 64 caracteres de `latest-android.json`
-   - `APP_ANDROID_RELEASE_NOTES`: breve resumen para los testers
-   - `APP_ANDROID_FORCE_UPDATE`: `false` *(o `true` para actualización forzada)*
+4. Cuando el Release esté publicado, el backend lo detectará automáticamente. No hay que modificar las variables de versión en Render.
 
-## Variables y secretos de GitHub recomendados
+**Importante:** el backend ignora Releases que sigan como borrador (*Draft*). El Release debe estar publicado y contener el manifiesto, el APK y un SHA-256 válido. El tag debe corresponder a la versión del manifiesto (por ejemplo, tag `v0.1.3` y versión `0.1.3`).
 
-- **Repository Variables:**
-  - `VITE_API_URL`: URL pública HTTPS de la API en Render (ej. `https://vehicular-api-test.onrender.com/api/v1`)
-  - `VITE_CONSENT_POLICY_VERSION`: debe coincidir con `CONSENT_POLICY_VERSION` en Render.
-- **Repository Secrets (firma estable de release):**
-  - `ANDROID_KEYSTORE_BASE64`: keystore `.jks` codificado en Base64.
-  - `ANDROID_KEYSTORE_PASSWORD`
-  - `ANDROID_KEY_ALIAS`
-  - `ANDROID_KEY_PASSWORD`
+## Configuración de política en Render
 
-> **Importante:** Android **no permite actualizar** una app sobre otra si están firmadas con distinto keystore. Respalda tu `.jks` fuera del repositorio y úsalo siempre en todas las versiones para testers. Si los secrets aún no están definidos, el workflow compila un APK `debug` de prueba con aviso explícito.
+Solo se mantienen estas dos variables opcionales:
 
-## Migración futura a AWS S3 / CloudFront
+- `APP_ANDROID_MIN_VERSION_CODE`: código mínimo que todavía puede utilizarse. Si una app está por debajo de este valor y existe una versión más reciente, la actualización se vuelve obligatoria. Valor predeterminado: `1`.
+- `APP_ANDROID_FORCE_UPDATE`: si es `true`, todas las actualizaciones nuevas se presentan como obligatorias. Valor predeterminado: `false`.
 
-Cuando se pase de GitHub Releases a S3 + CloudFront, solo cambia `APP_ANDROID_APK_URL` y `APP_ANDROID_APK_SHA256` en Render (o una futura tabla `app_releases`). No requiere cambios en la app instalada en el teléfono.
+Las variables antiguas `APP_ANDROID_LATEST_VERSION`, `APP_ANDROID_LATEST_VERSION_CODE`, `APP_ANDROID_APK_URL`, `APP_ANDROID_APK_SHA256` y `APP_ANDROID_RELEASE_NOTES` ya no se utilizan.
+
+## Firma Android
+
+Android no permite actualizar una instalación existente si el APK nuevo está firmado con una clave distinta. Configura y conserva estos secretos del repositorio para mantener la misma identidad de firma:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+No pierdas el archivo `.jks` original. La obligatoriedad de la firma de producción y la verificación adicional se revisan en el siguiente paso de endurecimiento.
+
+## Límites y comportamiento
+
+- La consulta de GitHub es pública y no requiere token mientras el repositorio siga siendo público.
+- Los Releases en borrador no se distribuyen.
+- Un Release publicado incompleto o con manifiesto inválido no se acepta.
+- La caché del backend dura cinco minutos; después de ese período vuelve a consultar GitHub.
+- La descarga del APK continúa realizándose desde GitHub Releases y la app verifica su hash antes de abrir el instalador Android.
