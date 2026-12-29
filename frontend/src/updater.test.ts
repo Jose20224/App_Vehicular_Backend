@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveApiBase } from './api';
 import {
   checkForAppUpdate,
   dismissUpdate,
@@ -29,6 +30,24 @@ function createMemoryStorage(): Storage {
     },
   };
 }
+
+describe('API base URL', () => {
+  it('agrega /api/v1 cuando VITE_API_URL contiene solo el dominio', () => {
+    expect(resolveApiBase('https://app-vehicular-backend.onrender.com')).toBe(
+      'https://app-vehicular-backend.onrender.com/api/v1',
+    );
+  });
+
+  it('no duplica /api/v1 cuando ya está configurado', () => {
+    expect(resolveApiBase('https://app-vehicular-backend.onrender.com/api/v1/')).toBe(
+      'https://app-vehicular-backend.onrender.com/api/v1',
+    );
+  });
+
+  it('usa /api/v1 como valor local predeterminado', () => {
+    expect(resolveApiBase()).toBe('/api/v1');
+  });
+});
 
 describe('updater', () => {
   beforeEach(() => {
