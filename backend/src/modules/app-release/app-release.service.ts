@@ -31,6 +31,7 @@ interface AndroidReleaseManifest {
   channel: string;
   version: string;
   version_code: number;
+  signed: true;
   apk_url: string;
   apk_sha256: string;
   release_notes: string | null;
@@ -291,6 +292,7 @@ export class AppReleaseService {
 
     if (
       manifestPayload.platform !== 'android' ||
+      manifestPayload.signed !== true ||
       typeof version !== 'string' ||
       !SEMVER_PATTERN.test(version) ||
       tagName !== `v${version}` ||
