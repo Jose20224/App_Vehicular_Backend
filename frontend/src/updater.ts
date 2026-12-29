@@ -47,7 +47,7 @@ const nativeUpdater = registerPlugin<NativeAppUpdaterPlugin>('AppUpdater');
 const DISMISSED_KEY = 'registro.update.dismissed.v1';
 const ANDROID_APPLICATION_ID = 'ni.registro.app';
 const GITHUB_REPOSITORY = 'Jose20224/App_Vehicular_Backend';
-const VERSION_PATTERN = /^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/;
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,55 +57,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function isTrustedReleaseApkUrl(value: string, expectedVersion?: string): boolean {
   try {
     const url = new URL(value);
-    const match = url.pathname.match(
-      new RegExp(`^/${GITHUB_REPOSITORY}/releases/download/v(\\\\d+\\\\.\\\\d+\\\\.\\\\d+(?:-[0-9A-Za-z.-]+)?)/Registro-\\\\1\\\\.apkimport { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { API_BASE } from './api';
+    const segments = url.pathname.split('/');
+    if (
+      segments.length !== 7 ||
+      segments[1] !== 'Jose20224' ||
+      segments[2] !== 'App_Vehicular_Backend' ||
+      segments[3] !== 'releases' ||
+      segments[4] !== 'download'
+    ) {
+      return false;
+    }
 
-export interface InstalledAppInfo {
-  appId: string;
-  versionName: string;
-  versionCode: number;
-  platform: 'android' | 'ios' | 'web';
-}
-
-export interface AppVersionResponse {
-  platform: string;
-  channel: string;
-  configured: boolean;
-  update_available: boolean;
-  force_update: boolean;
-  latest_version: string | null;
-  latest_version_code: number | null;
-  min_supported_version_code: number;
-  apk_url: string | null;
-  apk_sha256: string | null;
-  release_notes: string | null;
-}
-
-export interface DownloadProgress {
-  received: number;
-  total: number;
-  percent: number;
-}
-
-interface NativeAppUpdaterPlugin {
-  getAppInfo(): Promise<{ appId: string; versionName: string; versionCode: number }>;
-  canInstallPackages(): Promise<{ allowed: boolean }>;
-  openInstallSettings(): Promise<void>;
-  openExternalUrl(options: { url: string }): Promise<void>;
-  downloadAndInstall(options: {
-    url: string;
-    sha256: string;
-  }): Promise<{ started: boolean; sha256: string; bytes: number }>;
-  addListener(
-    eventName: 'downloadProgress',
-    listener: (progress: DownloadProgress) => void,
-  ): Promise<PluginListenerHandle>;
-}
-
-const nativeUpdater = registerPlugin<NativeAppUpdaterPlugin>('AppUpdater');
-),
-    );
+    const version = segments[5].startsWith('v') ? segments[5].slice(1) : '';
     return (
       url.protocol === 'https:' &&
       url.hostname === 'github.com' &&
@@ -114,8 +77,9 @@ const nativeUpdater = registerPlugin<NativeAppUpdaterPlugin>('AppUpdater');
       !url.password &&
       !url.search &&
       !url.hash &&
-      Boolean(match) &&
-      (!expectedVersion || match?.[1] === expectedVersion)
+      VERSION_PATTERN.test(version) &&
+      segments[6] === 'Registro-' + version + '.apk' &&
+      (!expectedVersion || version === expectedVersion)
     );
   } catch {
     return false;
