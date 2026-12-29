@@ -11,9 +11,10 @@ No se necesita actualizar en Render la versión, el enlace del APK, el SHA-256 n
 1. Al abrir la aplicación con conexión o al pulsar **Mi cuenta → Buscar actualizaciones**, el cliente consulta:
    `GET /api/v1/app/version?platform=android&channel=stable&current_version=<versionName>&version_code=<versionCode>`
 2. El backend consulta los Releases de GitHub, ignora los borradores y lee `latest-android.json` del Release publicado más reciente.
-3. El backend valida el canal, la versión, el código Android, el tag, el archivo APK, el enlace de descarga y el SHA-256.
-4. Si el `version_code` publicado es mayor al instalado, la aplicación muestra las notas y permite descargar el APK.
-5. Android solicita confirmar la instalación. La app no instala silenciosamente.
+3. El backend valida el canal, la versión, el código Android, el tag, el archivo APK, el enlace de descarga, el SHA-256 y que el manifiesto indique `signed: true`.
+4. El cliente valida nuevamente que la plataforma y el canal sean los esperados, que el número de versión no contradiga el instalado y que el enlace corresponda exactamente a `Registro-x.y.z.apk` dentro de los Releases de este repositorio. Rechaza respuestas incompletas, hashes inválidos y enlaces externos.
+5. Si el `version_code` publicado es mayor al instalado, la aplicación muestra las notas y permite descargar el APK. La pantalla evita iniciar dos descargas a la vez y muestra los errores de permisos o descarga.
+6. Android solicita confirmar la instalación. La app no instala silenciosamente.
 
 El backend mantiene el último manifiesto válido en memoria durante cinco minutos para evitar consultar GitHub en cada solicitud. Si GitHub deja de responder temporalmente, puede continuar utilizando el último manifiesto válido en caché.
 
