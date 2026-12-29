@@ -26,18 +26,6 @@ export interface AppVersionResponse {
   release_notes: string | null;
 }
 
-interface GithubReleaseAsset {
-  name: string;
-  browser_download_url: string;
-}
-
-interface GithubRelease {
-  draft: boolean;
-  tag_name: string;
-  published_at: string | null;
-  assets: GithubReleaseAsset[];
-}
-
 interface AndroidReleaseManifest {
   platform: 'android';
   channel: string;
