@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   canInstallPackages,
   checkForAppUpdate,
@@ -33,6 +33,7 @@ export function AppUpdatePrompt({
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [installerOpened, setInstallerOpened] = useState(false);
+  const downloadLock = useRef(false);
 
   const runCheck = useCallback(
     async (manual: boolean) => {
@@ -56,7 +57,11 @@ export function AppUpdatePrompt({
         return;
       }
       if (isAndroidNative()) {
-        setPermissionAllowed(await canInstallPackages());
+        try {
+          setPermissionAllowed(await canInstallPackages());
+        } catch {
+          setPermissionAllowed(false);
+        }
       }
       setError(null);
       setInstallerOpened(false);
@@ -84,7 +89,7 @@ export function AppUpdatePrompt({
     if (!update || !isAndroidNative()) return;
     const refreshPermission = () => {
       if (document.visibilityState === 'visible') {
-        void canInstallPackages().then(setPermissionAllowed);
+        void canInstallPackages().then(setPermissionAllowed).catch(() => setPermissionAllowed(false));
       }
     };
     document.addEventListener('visibilitychange', refreshPermission);
@@ -119,7 +124,11 @@ export function AppUpdatePrompt({
     if (!remote.apk_url) return;
     setError(null);
     if (isNative && !permissionAllowed) {
-      await openInstallSettings();
+      try {
+        await openInstallSettings();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'No se pudieron abrir los ajustes de instalación.');
+      }
       return;
     }
     if (!isNative) {
@@ -131,6 +140,8 @@ export function AppUpdatePrompt({
       return;
     }
 
+    if (downloadLock.current) return;
+    downloadLock.current = true;
     setDownloading(true);
     setProgress({ received: 0, total: 0, percent: 0 });
     try {
@@ -146,6 +157,7 @@ export function AppUpdatePrompt({
       }
       setError(message);
     } finally {
+      downloadLock.current = false;
       setDownloading(false);
     }
   };
