@@ -1,4 +1,5 @@
 import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
+import { vi } from 'vitest';
 import { AppReleaseService } from '../../src/modules/app-release/app-release.service';
 import type { AppConfigService } from '../../src/config/config.module';
 import { validateEnvironment, type AppEnvironment } from '../../src/config/environment';
