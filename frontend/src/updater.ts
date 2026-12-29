@@ -35,7 +35,7 @@ interface NativeAppUpdaterPlugin {
   openExternalUrl(options: { url: string }): Promise<void>;
   downloadAndInstall(options: {
     url: string;
-    sha256?: string;
+    sha256: string;
   }): Promise<{ started: boolean; sha256: string; bytes: number }>;
   addListener(
     eventName: 'downloadProgress',
@@ -148,6 +148,9 @@ export async function downloadAndInstallApk(
   sha256: string | null,
   onProgress: (progress: DownloadProgress) => void,
 ): Promise<void> {
+  if (!sha256 || !/^[a-f0-9]{64}$/i.test(sha256.trim())) {
+    throw new Error('No se puede instalar una actualización sin un SHA-256 válido.');
+  }
   if (!isAndroidNative()) {
     await openExternalUpdateUrl(url);
     return;
