@@ -3,7 +3,6 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { prismaBytes } from '../../database/prisma-bytes';
 import { FieldCryptoService } from '../../security/field-crypto.service';
-import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import type { CreateEmergencyContactDto } from './dto/create-emergency-contact.dto';
 import type { UpdateEmergencyContactDto } from './dto/update-emergency-contact.dto';
 
