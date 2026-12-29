@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+
 android {
     namespace = "ni.registro.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -18,23 +23,46 @@ android {
     }
     signingConfigs {
         release {
-            def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
-            if (keystorePath) {
-                storeFile file(keystorePath)
-                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('ANDROID_KEY_ALIAS')
-                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-            }
+            // A placeholder lets debug builds work locally without production credentials.
+            // Release tasks are blocked below unless all credentials and the real file exist.
+            storeFile file(releaseKeystorePath ?: "${buildDir}/missing-release-keystore.jks")
+            storePassword releaseStorePassword ?: ''
+            keyAlias releaseKeyAlias ?: ''
+            keyPassword releaseKeyPassword ?: ''
         }
     }
     buildTypes {
         release {
-            if (System.getenv('ANDROID_KEYSTORE_PATH')) {
-                signingConfig signingConfigs.release
-            }
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+def validateReleaseSigning = tasks.register('validateReleaseSigning') {
+    doLast {
+        def missing = []
+        if (!releaseKeystorePath) missing << 'ANDROID_KEYSTORE_PATH'
+        if (!releaseStorePassword) missing << 'ANDROID_KEYSTORE_PASSWORD'
+        if (!releaseKeyAlias) missing << 'ANDROID_KEY_ALIAS'
+        if (!releaseKeyPassword) missing << 'ANDROID_KEY_PASSWORD'
+        if (!releaseKeystorePath || !file(releaseKeystorePath).isFile()) {
+            missing << 'archivo keystore inexistente'
+        }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "No se puede compilar una versión release sin una firma Android válida. Falta: ${missing.join(', ')}"
+            )
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    def taskName = task.name.toLowerCase()
+    if ((taskName.startsWith('assemble') || taskName.startsWith('bundle') || taskName.startsWith('package')) &&
+        taskName.contains('release')) {
+        task.dependsOn(validateReleaseSigning)
     }
 }
 
