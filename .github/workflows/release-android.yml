@@ -23,6 +23,26 @@ jobs:
       - name: Obtener código
         uses: actions/checkout@v4
 
+      - name: Asegurar que la publicación sale de main
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::La publicación manual solo se permite desde la rama main después de integrar las mejoras."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+              git fetch --unshallow --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            else
+              git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::El tag debe apuntar a un commit que ya esté integrado en main."
+              exit 1
+            fi
+          fi
+
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
@@ -149,6 +169,38 @@ jobs:
             exit 1
           fi
           echo "Firma APK verificada. SHA-256 del certificado: $ACTUAL_CERT_SHA256"
+
+      - name: Verificar identidad y versión del APK
+        env:
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+          EXPECTED_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "$AAPT" ]]; then
+            echo "::error::No se encontró aapt en el Android SDK del runner."
+            exit 1
+          fi
+          if [[ ! -s "$APK_SRC" ]]; then
+            echo "::error::No se generó el APK de publicación."
+            exit 1
+          fi
+
+          PACKAGE_LINE="$("$AAPT" dump badging "$APK_SRC" | grep -m1 "^package:")"
+          APK_PACKAGE="$(sed -nE "s/^package: name='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
+          APK_VERSION_CODE="$(sed -nE "s/.*versionCode='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
+          APK_VERSION_NAME="$(sed -nE "s/.*versionName='([^']+)'.*/\\1/p" <<< "$PACKAGE_LINE")"
+
+          if [[ "$APK_PACKAGE" != "ni.registro.app" ]]; then
+            echo "::error::El APK tiene un applicationId inesperado: $APK_PACKAGE"
+            exit 1
+          fi
+          if [[ "$APK_VERSION_CODE" != "$EXPECTED_VERSION_CODE" || "$APK_VERSION_NAME" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::La identidad/version del APK no coincide con los metadatos. APK=$APK_VERSION_NAME ($APK_VERSION_CODE), esperado=$EXPECTED_VERSION ($EXPECTED_VERSION_CODE)."
+            exit 1
+          fi
+          echo "APK verificado: $APK_PACKAGE $APK_VERSION_NAME ($APK_VERSION_CODE)"
 
       - name: Preparar artefactos y manifiesto SHA-256
         env:
