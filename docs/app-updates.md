@@ -34,12 +34,14 @@ El backend mantiene el último manifiesto válido en memoria durante cinco minut
    git push origin main --tags
    ```
 
-3. GitHub Actions compilará el APK y publicará estos tres archivos en el Release:
+3. GitHub Actions solo publica tags cuyo commit ya esté integrado en `main`; la ejecución manual también está limitada a esa rama. Antes de subir los archivos, comprueba que el APK contenga el identificador `ni.registro.app`, el mismo `versionName` y el `versionCode` esperado.
+
+4. GitHub Actions compilará el APK y publicará estos tres archivos en el Release:
    - `Registro-0.1.3.apk`
    - `Registro-0.1.3.apk.sha256`
    - `latest-android.json`
 
-4. Cuando el Release esté publicado, el backend lo detectará automáticamente. No hay que modificar las variables de versión en Render.
+5. Cuando el Release esté publicado, el backend lo detectará automáticamente. No hay que modificar las variables de versión en Render.
 
 **Importante:** el backend ignora Releases que sigan como borrador (*Draft*). El Release debe estar publicado y contener el manifiesto, el APK y un SHA-256 válido. El tag debe corresponder a la versión del manifiesto (por ejemplo, tag `v0.1.3` y versión `0.1.3`).
 
