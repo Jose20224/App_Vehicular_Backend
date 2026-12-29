@@ -12,7 +12,20 @@ export class ApiError extends Error {
     super(message);
   }
 }
-export const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/$/, '');
+
+/**
+ * The backend mounts its API under /api/v1. Accept either the Render origin
+ * or an already-prefixed API URL so builds cannot silently target the wrong
+ * endpoint when VITE_API_URL is configured without the prefix.
+ */
+export function resolveApiBase(configuredUrl?: string): string {
+  const base = (configuredUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return '/api/v1';
+  return /\/api\/v1$/i.test(base) ? base : `${base}/api/v1`;
+}
+
+export const API_BASE = resolveApiBase(import.meta.env.VITE_API_URL);
+
 // Tokens stay in memory. A reload requires login; never persist credentials in localStorage.
 let tokens: Tokens | null = null;
 let revision = 0;
