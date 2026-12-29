@@ -105,6 +105,7 @@ function mockPublishedRelease(
 describe('AppReleaseService', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
+    jest.unstubAllGlobals();
   });
 
   it('devuelve configured=false cuando no hay ningún Release publicado', async () => {
