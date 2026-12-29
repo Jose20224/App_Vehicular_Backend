@@ -58,10 +58,11 @@ export function isTrustedReleaseApkUrl(value: string, expectedVersion?: string):
   try {
     const url = new URL(value);
     const segments = url.pathname.split('/');
+    const [repositoryOwner, repositoryName] = GITHUB_REPOSITORY.split('/');
     if (
       segments.length !== 7 ||
-      segments[1] !== 'Jose20224' ||
-      segments[2] !== 'App_Vehicular_Backend' ||
+      segments[1] !== repositoryOwner ||
+      segments[2] !== repositoryName ||
       segments[3] !== 'releases' ||
       segments[4] !== 'download'
     ) {
@@ -204,25 +205,29 @@ export async function checkForAppUpdate(signal?: AbortSignal): Promise<{
   installed: InstalledAppInfo;
   remote: AppVersionResponse;
 } | null> {
-  const installed = await getInstalledAppInfo();
-  if (installed.platform === 'android' && installed.appId !== ANDROID_APPLICATION_ID) {
-    return null;
-  }
-  const params = new URLSearchParams({
-    platform: installed.platform === 'web' ? 'android' : installed.platform,
-    channel: 'stable',
-    current_version: installed.versionName,
-  });
-  if (installed.versionCode > 0) {
-    params.set('version_code', String(installed.versionCode));
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) {
+    controller.abort();
+  } else {
+    signal?.addEventListener('abort', onAbort, { once: true });
+  }
 
   try {
+    const installed = await getInstalledAppInfo();
+    if (installed.platform === 'android' && installed.appId !== ANDROID_APPLICATION_ID) {
+      return null;
+    }
+    const params = new URLSearchParams({
+      platform: installed.platform === 'web' ? 'android' : installed.platform,
+      channel: 'stable',
+      current_version: installed.versionName,
+    });
+    if (installed.versionCode > 0) {
+      params.set('version_code', String(installed.versionCode));
+    }
+
     const response = await fetch(`${API_BASE}/app/version?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',
@@ -268,8 +273,8 @@ export async function openInstallSettings(): Promise<void> {
 }
 
 export async function openExternalUpdateUrl(url: string): Promise<void> {
-  if (!/^https:\/\//i.test(url)) {
-    throw new Error('La URL de descarga debe usar HTTPS.');
+  if (!isTrustedReleaseApkUrl(url)) {
+    throw new Error('La descarga debe provenir del APK oficial de GitHub Releases y usar HTTPS.');
   }
   if (isAndroidNative()) {
     await nativeUpdater.openExternalUrl({ url });
@@ -297,7 +302,7 @@ export async function downloadAndInstallApk(
   try {
     await nativeUpdater.downloadAndInstall({
       url,
-      sha256: sha256 ?? undefined,
+      sha256,
     });
   } finally {
     await listener.remove();
