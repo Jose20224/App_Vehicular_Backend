@@ -6,6 +6,19 @@ Esta configuración permite publicar APK de Registro S.A. firmados siempre con e
 
 ## 1. Antes de generar una clave
 
+Primero confirma si ya hay una instalación en el teléfono y con qué certificado fue firmada. Con Android Platform Tools instalado, habilita la depuración USB, conecta el teléfono y ejecuta desde PowerShell:
+
+~~~powershell
+adb devices
+$remoteApk = (adb shell pm path ni.registro.app | Select-Object -First 1).Trim() -replace '^package:', ''
+adb pull $remoteApk .\registro-instalado.apk
+$apksigner = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" -Recurse -Filter apksigner.bat |
+  Sort-Object FullName -Descending | Select-Object -First 1
+& $apksigner.FullName verify --print-certs .\registro-instalado.apk
+~~~
+
+El resultado mostrará la huella SHA-256 del certificado que firma la app instalada. Si tienes el archivo keystore original que produjo esa huella, conserva y usa esa misma clave. La huella por sí sola no permite reconstruir la clave privada. Si no tienes el keystore correspondiente, no generes otra clave esperando que sea compatible: el primer APK firmado con una clave nueva requerirá desinstalar la versión anterior. Haz primero una sincronización o respaldo de la información que solo exista en el teléfono.
+
 Primero confirma que no exista una clave de firma anterior que se haya usado para distribuir la app. Busca archivos JKS, keystore o copias de seguridad en el equipo donde se prepararon APK anteriores.
 
 - Si ya existe una clave utilizada para distribuir una versión que los testers tienen instalada, recupera y reutiliza esa misma clave.
