@@ -61,6 +61,6 @@ Consulta la guía manual completa en [android-signing-setup.md](android-signing-
 
 - La consulta de GitHub es pública y no requiere token mientras el repositorio siga siendo público.
 - Los Releases en borrador no se distribuyen.
-- Un Release publicado incompleto o con manifiesto inválido no se acepta.
+- Un Release publicado incompleto, con manifiesto inválido o marcado como no firmado no se acepta.
 - La caché del backend dura cinco minutos; después de ese período vuelve a consultar GitHub.
 - La descarga del APK continúa realizándose desde GitHub Releases y la app verifica su hash antes de abrir el instalador Android.
