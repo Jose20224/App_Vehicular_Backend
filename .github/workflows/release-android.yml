@@ -63,7 +63,9 @@ jobs:
             exit 1
           fi
           npm run build
-          npx cap sync android
+          # Node 22.16 requiere habilitar el type stripping nativo para que Capacitor
+          # pueda cargar capacitor.config.ts sin depender de la API del compilador TS.
+          NODE_OPTIONS=--experimental-strip-types npx cap sync android
 
       - name: Configurar keystore si existe en Secrets
         id: signing
