@@ -1,16 +1,14 @@
+import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
 import { AppReleaseService } from '../../src/modules/app-release/app-release.service';
 import type { AppConfigService } from '../../src/config/config.module';
 import { validateEnvironment, type AppEnvironment } from '../../src/config/environment';
 
-function makeConfig(overrides: Partial<AppEnvironment>): AppConfigService {
+const GITHUB_REPOSITORY = 'Jose20224/App_Vehicular_Backend';
+
+function makeConfig(overrides: Partial<AppEnvironment> = {}): AppConfigService {
   return {
     value: {
-      appAndroidLatestVersion: undefined,
-      appAndroidLatestVersionCode: undefined,
       appAndroidMinVersionCode: 1,
-      appAndroidApkUrl: undefined,
-      appAndroidApkSha256: undefined,
-      appAndroidReleaseNotes: undefined,
       appAndroidForceUpdate: false,
       ...overrides,
     } as AppEnvironment,
@@ -49,111 +47,276 @@ const VALID_BASE_ENV: NodeJS.ProcessEnv = {
   JWT_REFRESH_TTL_SECONDS: '2592000',
 };
 
-describe('AppReleaseService', () => {
-  const sha = 'a'.repeat(64);
-  const apkUrl = 'https://github.com/org/repo/releases/download/v0.2.0/Registro-0.2.0.apk';
+function jsonResponse(payload: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => payload,
+  };
+}
 
-  it('devuelve configured=false cuando no hay release publicado', () => {
-    const service = new AppReleaseService(makeConfig({}));
-    const result = service.checkVersion({ platform: 'android', versionCode: 1 });
-    expect(result.configured).toBe(false);
-    expect(result.update_available).toBe(false);
+function makeRelease(version = '0.2.0', versionCode = 2, overrides: Record<string, unknown> = {}) {
+  const tagName = `v${version}`;
+  const apkName = `Registro-${version}.apk`;
+  const apkUrl = `https://github.com/${GITHUB_REPOSITORY}/releases/download/${tagName}/${apkName}`;
+  const manifestUrl = `https://github.com/${GITHUB_REPOSITORY}/releases/download/${tagName}/latest-android.json`;
+  const manifest = {
+    platform: 'android',
+    channel: 'stable',
+    version,
+    version_code: versionCode,
+    signed: true,
+    apk_url: apkUrl,
+    apk_sha256: 'a'.repeat(64),
+    release_notes: 'Mejoras generales.',
+    ...overrides,
+  };
+  const release = {
+    draft: false,
+    prerelease: true,
+    tag_name: tagName,
+    published_at: '2026-12-29T12:00:00Z',
+    assets: [
+      { name: 'latest-android.json', browser_download_url: manifestUrl },
+      { name: apkName, browser_download_url: apkUrl },
+      {
+        name: `${apkName}.sha256`,
+        browser_download_url: `https://github.com/${GITHUB_REPOSITORY}/releases/download/${tagName}/${apkName}.sha256`,
+      },
+    ],
+  };
+  return { release, manifest, apkUrl };
+}
+
+function mockPublishedRelease(
+  fetchMock: ReturnType<typeof vi.fn>,
+  version = '0.2.0',
+  versionCode = 2,
+  overrides: Record<string, unknown> = {},
+) {
+  const fixture = makeRelease(version, versionCode, overrides);
+  fetchMock
+    .mockResolvedValueOnce(jsonResponse([fixture.release]))
+    .mockResolvedValueOnce(jsonResponse(fixture.manifest));
+  return fixture;
+}
+
+describe('AppReleaseService', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it('detecta actualización opcional cuando version_code es menor', () => {
-    const service = new AppReleaseService(makeConfig({
-      appAndroidLatestVersion: '0.2.0',
-      appAndroidLatestVersionCode: 2,
-      appAndroidMinVersionCode: 1,
-      appAndroidApkUrl: apkUrl,
-      appAndroidApkSha256: sha,
-      appAndroidReleaseNotes: 'Mejoras generales.',
-    }));
-    const result = service.checkVersion({ platform: 'android', currentVersion: '0.1.0', versionCode: 1 });
+  it('devuelve configured=false cuando no hay ningún Release publicado', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([]));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    expect(result.configured).toBe(false);
+    expect(result.update_available).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignora los Releases que siguen como borrador', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([
+      {
+        draft: true,
+        prerelease: false,
+        tag_name: 'v0.3.0',
+        published_at: null,
+        assets: [],
+      },
+    ]));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    expect(result.configured).toBe(false);
+  });
+
+  it('detecta actualización usando el manifiesto y los assets del Release publicado', async () => {
+    const fetchMock = vi.fn();
+    const fixture = mockPublishedRelease(fetchMock);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    const result = await service.checkVersion({
+      platform: 'android',
+      currentVersion: '0.1.0',
+      versionCode: 1,
+    });
+
     expect(result).toMatchObject({
       configured: true,
       update_available: true,
       force_update: false,
       latest_version: '0.2.0',
       latest_version_code: 2,
-      apk_url: apkUrl,
-      apk_sha256: sha,
+      apk_url: fixture.apkUrl,
+      apk_sha256: 'a'.repeat(64),
       release_notes: 'Mejoras generales.',
     });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=20`,
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      `https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.2.0/latest-android.json`,
+    );
   });
 
-  it('marca force_update cuando la app está por debajo del mínimo soportado', () => {
-    const service = new AppReleaseService(makeConfig({
-      appAndroidLatestVersion: '0.3.0',
-      appAndroidLatestVersionCode: 3,
-      appAndroidMinVersionCode: 2,
-      appAndroidApkUrl: apkUrl,
-    }));
-    const result = service.checkVersion({ platform: 'android', versionCode: 1 });
+  it('usa caché para no consultar GitHub en cada solicitud del cliente', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await service.checkVersion({ platform: 'android', versionCode: 1 });
+    await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('marca force_update cuando la app está por debajo de la versión mínima soportada', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.3.0', 3);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig({ appAndroidMinVersionCode: 2 }));
+
+    const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
+
     expect(result.update_available).toBe(true);
     expect(result.force_update).toBe(true);
   });
 
-  it('no ofrece actualización ni downgrade cuando el dispositivo está al día o adelante', () => {
-    const service = new AppReleaseService(makeConfig({
-      appAndroidLatestVersion: '0.2.0',
-      appAndroidLatestVersionCode: 2,
-      appAndroidMinVersionCode: 1,
-      appAndroidApkUrl: apkUrl,
-      appAndroidForceUpdate: true,
-    }));
-    expect(service.checkVersion({ platform: 'android', versionCode: 2 })).toMatchObject({
-      update_available: false,
-      force_update: false,
-    });
-    expect(service.checkVersion({ platform: 'android', versionCode: 5 })).toMatchObject({
-      update_available: false,
-      force_update: false,
-    });
+  it('permite forzar la actualización mediante la política del servidor', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
+
+    const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    expect(result.force_update).toBe(true);
   });
 
-  it('usa SemVer cuando no se envía version_code', () => {
-    const service = new AppReleaseService(makeConfig({
-      appAndroidLatestVersion: '0.3.3',
-      appAndroidLatestVersionCode: 4,
-      appAndroidApkUrl: apkUrl,
-    }));
-    expect(service.checkVersion({ platform: 'android', currentVersion: '0.3.2' }).update_available).toBe(true);
-    expect(service.checkVersion({ platform: 'android', currentVersion: '0.3.3' }).update_available).toBe(false);
+  it('no ofrece actualización ni downgrade cuando el dispositivo está al día o adelante', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
+
+    const current = await service.checkVersion({ platform: 'android', versionCode: 2 });
+    const ahead = await service.checkVersion({ platform: 'android', versionCode: 5 });
+
+    expect(current).toMatchObject({ update_available: false, force_update: false });
+    expect(ahead).toMatchObject({ update_available: false, force_update: false });
   });
 
-  it('valida variables APP_ANDROID_* en validateEnvironment', () => {
-    expect(() =>
-      validateEnvironment({
-        ...VALID_BASE_ENV,
-        APP_ANDROID_APK_URL: 'http://insecure.example/app.apk',
-      }),
-    ).toThrow(/APP_ANDROID_APK_URL/);
+  it('usa SemVer cuando no se envía version_code', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.3.3', 4);
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
 
-    expect(() =>
-      validateEnvironment({
-        ...VALID_BASE_ENV,
-        APP_ANDROID_APK_SHA256: 'not-a-hash',
-      }),
-    ).toThrow(/APP_ANDROID_APK_SHA256/);
+    const older = await service.checkVersion({
+      platform: 'android',
+      currentVersion: '0.3.2',
+    });
+    const same = await service.checkVersion({
+      platform: 'android',
+      currentVersion: '0.3.3',
+    });
 
-    expect(() =>
-      validateEnvironment({
-        ...VALID_BASE_ENV,
-        APP_ANDROID_LATEST_VERSION_CODE: '2',
-        APP_ANDROID_MIN_VERSION_CODE: '3',
-      }),
-    ).toThrow(/APP_ANDROID_MIN_VERSION_CODE/);
+    expect(older.update_available).toBe(true);
+    expect(same.update_available).toBe(false);
+  });
+
+  it('no ofrece una versión de otro canal', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2, { channel: 'beta' });
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    const result = await service.checkVersion({
+      platform: 'android',
+      channel: 'stable',
+      versionCode: 1,
+    });
+
+    expect(result.configured).toBe(false);
+    expect(result.update_available).toBe(false);
+  });
+
+  it('rechaza un manifiesto que no incluya un SHA-256 válido', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2, { apk_sha256: '' });
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await expect(
+      service.checkVersion({ platform: 'android', versionCode: 1 }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
+  it('rechaza un manifiesto cuyo tag no coincide con la versión', async () => {
+    const fetchMock = vi.fn();
+    const fixture = makeRelease('0.2.0', 2);
+    fixture.release.tag_name = 'v0.1.9';
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([fixture.release]))
+      .mockResolvedValueOnce(jsonResponse(fixture.manifest));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await expect(
+      service.checkVersion({ platform: 'android', versionCode: 1 }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
+  it('rechaza URLs del APK que no pertenecen al asset del Release consultado', async () => {
+    const fetchMock = vi.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2, {
+      apk_url: 'https://example.com/Registro-0.2.0.apk',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await expect(
+      service.checkVersion({ platform: 'android', versionCode: 1 }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
+  it('devuelve un error de servicio si GitHub no responde y no existe una caché válida', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('network unavailable'));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await expect(
+      service.checkVersion({ platform: 'android', versionCode: 1 }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('mantiene la política de versión mínima y fuerza opcional sin variables por Release', () => {
+    const invalid = {
+      ...VALID_BASE_ENV,
+      APP_ANDROID_MIN_VERSION_CODE: '0',
+    };
+    expect(() => validateEnvironment(invalid)).toThrow(/APP_ANDROID_MIN_VERSION_CODE/);
 
     const valid = validateEnvironment({
       ...VALID_BASE_ENV,
-      APP_ANDROID_LATEST_VERSION: '0.2.0',
-      APP_ANDROID_LATEST_VERSION_CODE: '2',
-      APP_ANDROID_MIN_VERSION_CODE: '1',
-      APP_ANDROID_APK_URL: apkUrl,
-      APP_ANDROID_APK_SHA256: sha.toUpperCase(),
+      APP_ANDROID_MIN_VERSION_CODE: '2',
       APP_ANDROID_FORCE_UPDATE: 'false',
+      // Old per-release variables are ignored; GitHub is now the source of truth.
+      APP_ANDROID_LATEST_VERSION: 'invalid-old-value',
+      APP_ANDROID_LATEST_VERSION_CODE: 'not-a-number',
+      APP_ANDROID_APK_URL: 'http://obsolete.example/app.apk',
+      APP_ANDROID_APK_SHA256: 'obsolete',
     });
-    expect(valid.appAndroidApkSha256).toBe(sha);
+    expect(valid.appAndroidMinVersionCode).toBe(2);
+    expect(valid.appAndroidForceUpdate).toBe(false);
   });
 });
