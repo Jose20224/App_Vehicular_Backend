@@ -5,6 +5,7 @@ import type { AppConfigService } from '../../src/config/config.module';
 import { validateEnvironment, type AppEnvironment } from '../../src/config/environment';
 
 const GITHUB_REPOSITORY = 'Jose20224/App_Vehicular_Backend';
+const originalFetch = globalThis.fetch;
 
 function makeConfig(overrides: Partial<AppEnvironment> = {}): AppConfigService {
   return {
@@ -105,12 +106,12 @@ function mockPublishedRelease(
 describe('AppReleaseService', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
-    jest.unstubAllGlobals();
+    globalThis.fetch = originalFetch;
   });
 
   it('devuelve configured=false cuando no hay ningún Release publicado', async () => {
     const fetchMock = jest.fn().mockResolvedValueOnce(jsonResponse([]));
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -130,7 +131,7 @@ describe('AppReleaseService', () => {
         assets: [],
       },
     ]));
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -141,7 +142,7 @@ describe('AppReleaseService', () => {
   it('detecta actualización usando el manifiesto y los assets del Release publicado', async () => {
     const fetchMock = jest.fn();
     const fixture = mockPublishedRelease(fetchMock);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({
@@ -172,7 +173,7 @@ describe('AppReleaseService', () => {
   it('usa caché para no consultar GitHub en cada solicitud del cliente', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -184,7 +185,7 @@ describe('AppReleaseService', () => {
   it('marca force_update cuando la app está por debajo de la versión mínima soportada', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.3.0', 3);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig({ appAndroidMinVersionCode: 2 }));
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -196,7 +197,7 @@ describe('AppReleaseService', () => {
   it('permite forzar la actualización mediante la política del servidor', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -207,7 +208,7 @@ describe('AppReleaseService', () => {
   it('no ofrece actualización ni downgrade cuando el dispositivo está al día o adelante', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
 
     const current = await service.checkVersion({ platform: 'android', versionCode: 2 });
@@ -220,7 +221,7 @@ describe('AppReleaseService', () => {
   it('usa SemVer cuando no se envía version_code', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.3.3', 4);
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     const older = await service.checkVersion({
@@ -239,7 +240,7 @@ describe('AppReleaseService', () => {
   it('no ofrece una versión de otro canal', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, { channel: 'beta' });
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({
@@ -255,7 +256,7 @@ describe('AppReleaseService', () => {
   it('rechaza un manifiesto marcado como no firmado', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, { signed: false });
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -266,7 +267,7 @@ describe('AppReleaseService', () => {
   it('rechaza un manifiesto que no incluya un SHA-256 válido', async () => {
     const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, { apk_sha256: '' });
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -281,7 +282,7 @@ describe('AppReleaseService', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse([fixture.release]))
       .mockResolvedValueOnce(jsonResponse(fixture.manifest));
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -294,7 +295,7 @@ describe('AppReleaseService', () => {
     mockPublishedRelease(fetchMock, '0.2.0', 2, {
       apk_url: 'https://example.com/Registro-0.2.0.apk',
     });
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -304,7 +305,7 @@ describe('AppReleaseService', () => {
 
   it('devuelve un error de servicio si GitHub no responde y no existe una caché válida', async () => {
     const fetchMock = jest.fn().mockRejectedValue(new Error('network unavailable'));
-    jest.stubGlobal('fetch', fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const service = new AppReleaseService(makeConfig());
 
     await expect(
