@@ -330,6 +330,7 @@ export class AppReleaseService {
       channel,
       version,
       version_code: versionCode,
+      signed: true,
       apk_url: apkAsset.browser_download_url,
       apk_sha256: apkSha256,
       release_notes: releaseNotes || null,
