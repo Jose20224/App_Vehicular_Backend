@@ -53,14 +53,9 @@ Las variables antiguas `APP_ANDROID_LATEST_VERSION`, `APP_ANDROID_LATEST_VERSION
 
 ## Firma Android
 
-Android no permite actualizar una instalación existente si el APK nuevo está firmado con una clave distinta. Configura y conserva estos secretos del repositorio para mantener la misma identidad de firma:
+Las publicaciones solo se generan como APK de tipo release con un keystore estable. GitHub Actions comprueba el keystore, el alias, la huella SHA-256 autorizada y la firma real del APK. Si falta una credencial o la firma no coincide, el flujo falla y no publica el archivo.
 
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
-
-No pierdas el archivo `.jks` original. La obligatoriedad de la firma de producción y la verificación adicional se revisan en el siguiente paso de endurecimiento.
+Consulta la guía manual completa en [android-signing-setup.md](android-signing-setup.md). Incluye cómo generar el keystore una sola vez, obtener la huella, guardar los cuatro secretos y la variable de GitHub, probar una instalación y hacer copias de seguridad.
 
 ## Límites y comportamiento
 
