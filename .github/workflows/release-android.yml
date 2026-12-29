@@ -43,6 +43,10 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG="v${VERSION}"
           fi
+          if [[ "$TAG" != "v${VERSION}" ]]; then
+            echo "::error::El tag ($TAG) no coincide con la versión del frontend ($VERSION)."
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -67,25 +71,53 @@ jobs:
           # pueda cargar capacitor.config.ts sin depender de la API del compilador TS.
           NODE_OPTIONS=--experimental-strip-types npx cap sync android
 
-      - name: Configurar keystore si existe en Secrets
+      - name: Validar firma Android y preparar keystore
         id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secrets de firma no configurados. Se compilará APK debug para pruebas internas."
+          set -euo pipefail
+
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_SIGNING_CERT_SHA256; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Falta configurar $name en Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+          done
+
+          EXPECTED_CERT_SHA256="$(printf '%s' "$ANDROID_SIGNING_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$EXPECTED_CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::ANDROID_SIGNING_CERT_SHA256 debe contener la huella SHA-256 de 64 caracteres hexadecimales."
+            exit 1
           fi
 
-      - name: Compilar APK Android
+          KEYSTORE_PATH="$RUNNER_TEMP/registro-release.jks"
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 no contiene un keystore Base64 válido."
+            exit 1
+          fi
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error::El keystore decodificado está vacío."
+            exit 1
+          fi
+
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+          CERT_SHA256="$(keytool -exportcert -rfc -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | sed -E 's/^.*=//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::La huella del keystore no coincide con ANDROID_SIGNING_CERT_SHA256. No se publicará este APK."
+            exit 1
+          fi
+
+          echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Se validó el keystore y su certificado esperado."
+
+      - name: Compilar APK Android firmado
         working-directory: frontend/android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
@@ -94,20 +126,35 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
-            ./gradlew assembleRelease --no-daemon
-            echo "APK_SRC=frontend/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
-          else
-            ./gradlew assembleDebug --no-daemon
-            echo "APK_SRC=frontend/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          ./gradlew assembleRelease --no-daemon
+          echo "APK_SRC=$GITHUB_WORKSPACE/frontend/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+
+      - name: Verificar firma y certificado del APK
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::No se encontró apksigner en el Android SDK del runner."
+            exit 1
           fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SRC" > "$RUNNER_TEMP/apksigner-verification.txt"
+          ACTUAL_CERT_SHA256="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64}).*/\1/p' "$RUNNER_TEMP/apksigner-verification.txt" | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          if [[ -z "$ACTUAL_CERT_SHA256" || "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::El APK no está firmado con el certificado Android autorizado."
+            cat "$RUNNER_TEMP/apksigner-verification.txt"
+            exit 1
+          fi
+          echo "Firma APK verificada. SHA-256 del certificado: $ACTUAL_CERT_SHA256"
 
       - name: Preparar artefactos y manifiesto SHA-256
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           TAG: ${{ steps.meta.outputs.tag }}
-          SIGNED: ${{ steps.signing.outputs.signed }}
           NOTES: ${{ inputs.release_notes }}
         run: |
           mkdir -p release-assets
@@ -123,7 +170,7 @@ jobs:
               channel: 'stable',
               version: process.env.VERSION,
               version_code: Number(process.env.VERSION_CODE),
-              signed: process.env.SIGNED === 'true',
+              signed: true,
               apk_url: process.env.APK_URL,
               apk_sha256: process.env.SHA256,
               release_notes: process.env.NOTES || 'Nueva versión de prueba disponible.',
