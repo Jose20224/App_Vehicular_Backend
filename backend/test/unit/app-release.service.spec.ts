@@ -1,5 +1,4 @@
 import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppReleaseService } from '../../src/modules/app-release/app-release.service';
 import type { AppConfigService } from '../../src/config/config.module';
 import { validateEnvironment, type AppEnvironment } from '../../src/config/environment';
@@ -90,7 +89,7 @@ function makeRelease(version = '0.2.0', versionCode = 2, overrides: Record<strin
 }
 
 function mockPublishedRelease(
-  fetchMock: ReturnType<typeof vi.fn>,
+  fetchMock: ReturnType<typeof jest.fn>,
   version = '0.2.0',
   versionCode = 2,
   overrides: Record<string, unknown> = {},
@@ -104,12 +103,12 @@ function mockPublishedRelease(
 
 describe('AppReleaseService', () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('devuelve configured=false cuando no hay ningún Release publicado', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([]));
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = jest.fn().mockResolvedValueOnce(jsonResponse([]));
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -120,7 +119,7 @@ describe('AppReleaseService', () => {
   });
 
   it('ignora los Releases que siguen como borrador', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([
+    const fetchMock = jest.fn().mockResolvedValueOnce(jsonResponse([
       {
         draft: true,
         prerelease: false,
@@ -129,7 +128,7 @@ describe('AppReleaseService', () => {
         assets: [],
       },
     ]));
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -138,9 +137,9 @@ describe('AppReleaseService', () => {
   });
 
   it('detecta actualización usando el manifiesto y los assets del Release publicado', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     const fixture = mockPublishedRelease(fetchMock);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({
@@ -169,9 +168,9 @@ describe('AppReleaseService', () => {
   });
 
   it('usa caché para no consultar GitHub en cada solicitud del cliente', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -181,9 +180,9 @@ describe('AppReleaseService', () => {
   });
 
   it('marca force_update cuando la app está por debajo de la versión mínima soportada', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.3.0', 3);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig({ appAndroidMinVersionCode: 2 }));
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -193,9 +192,9 @@ describe('AppReleaseService', () => {
   });
 
   it('permite forzar la actualización mediante la política del servidor', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
 
     const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
@@ -204,9 +203,9 @@ describe('AppReleaseService', () => {
   });
 
   it('no ofrece actualización ni downgrade cuando el dispositivo está al día o adelante', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig({ appAndroidForceUpdate: true }));
 
     const current = await service.checkVersion({ platform: 'android', versionCode: 2 });
@@ -217,9 +216,9 @@ describe('AppReleaseService', () => {
   });
 
   it('usa SemVer cuando no se envía version_code', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.3.3', 4);
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     const older = await service.checkVersion({
@@ -236,9 +235,9 @@ describe('AppReleaseService', () => {
   });
 
   it('no ofrece una versión de otro canal', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, { channel: 'beta' });
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     const result = await service.checkVersion({
@@ -251,10 +250,21 @@ describe('AppReleaseService', () => {
     expect(result.update_available).toBe(false);
   });
 
+  it('rechaza un manifiesto marcado como no firmado', async () => {
+    const fetchMock = jest.fn();
+    mockPublishedRelease(fetchMock, '0.2.0', 2, { signed: false });
+    jest.stubGlobal('fetch', fetchMock);
+    const service = new AppReleaseService(makeConfig());
+
+    await expect(
+      service.checkVersion({ platform: 'android', versionCode: 1 }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
   it('rechaza un manifiesto que no incluya un SHA-256 válido', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, { apk_sha256: '' });
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -263,13 +273,13 @@ describe('AppReleaseService', () => {
   });
 
   it('rechaza un manifiesto cuyo tag no coincide con la versión', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     const fixture = makeRelease('0.2.0', 2);
     fixture.release.tag_name = 'v0.1.9';
     fetchMock
       .mockResolvedValueOnce(jsonResponse([fixture.release]))
       .mockResolvedValueOnce(jsonResponse(fixture.manifest));
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -278,11 +288,11 @@ describe('AppReleaseService', () => {
   });
 
   it('rechaza URLs del APK que no pertenecen al asset del Release consultado', async () => {
-    const fetchMock = vi.fn();
+    const fetchMock = jest.fn();
     mockPublishedRelease(fetchMock, '0.2.0', 2, {
       apk_url: 'https://example.com/Registro-0.2.0.apk',
     });
-    vi.stubGlobal('fetch', fetchMock);
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     await expect(
@@ -291,8 +301,8 @@ describe('AppReleaseService', () => {
   });
 
   it('devuelve un error de servicio si GitHub no responde y no existe una caché válida', async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error('network unavailable'));
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = jest.fn().mockRejectedValue(new Error('network unavailable'));
+    jest.stubGlobal('fetch', fetchMock);
     const service = new AppReleaseService(makeConfig());
 
     await expect(
