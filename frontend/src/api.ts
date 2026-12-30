@@ -127,8 +127,57 @@ export async function api<T>(
     throw error;
   }
 }
+async function uploadSignedFile(
+  url: string,
+  file: File,
+  contentType: string,
+  requiredHeaders?: Record<string, string>,
+): Promise<void> {
+  // Browsers manage Content-Length automatically and forbid setting it manually.
+  const headers = Object.fromEntries(
+    Object.entries(requiredHeaders ?? {}).filter(([name]) => name.toLowerCase() !== 'content-length'),
+  );
+  if (!Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
+    headers['Content-Type'] = contentType;
+  }
+  const response = await fetch(url, { method: 'PUT', headers, body: file });
+  if (!response.ok) throw new Error('No se pudo subir el archivo.');
+}
+
+export async function uploadVehiclePhoto(id: string, file: File) {
+  const extension = file.name.toLowerCase().split('.').pop();
+  const contentType = file.type || (
+    extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg'
+      : extension === 'png' ? 'image/png'
+      : extension === 'webp' ? 'image/webp'
+      : ''
+  );
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+    throw new Error('Solo se aceptan fotografías JPG, PNG o WEBP.');
+  }
+  if (file.size < 1024) throw new Error('La fotografía debe pesar al menos 1 KB.');
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('La fotografía supera el máximo admitido por el servidor (20 MB).');
+  }
+
+  const signed = await api<{
+    upload_url: string;
+    required_headers?: Record<string, string>;
+    simulated?: boolean;
+  }>(`/vehicles/${id}/photo/upload-url`, {
+    method: 'POST',
+    body: { content_type: contentType, size_bytes: file.size },
+  });
+  if (signed.simulated) {
+    throw new Error('El almacenamiento está en modo simulado. Configura Supabase Storage para subir fotografías reales.');
+  }
+
+  await uploadSignedFile(signed.upload_url, file, contentType, signed.required_headers);
+  return api(`/vehicles/${id}/photo/confirm`, { method: 'POST' });
+}
+
 export async function uploadDocument(id: string, file: File, replaceFile = false) {
-  const contentType = file.type || (/\.heic$/i.test(file.name) ? 'image/heic' : '');
+  const contentType = file.type || (/\\.heic$/i.test(file.name) ? 'image/heic' : '');
   if (!['application/pdf', 'image/jpeg', 'image/png', 'image/heic'].includes(contentType))
     throw new Error('Solo se aceptan PDF, JPG, PNG y HEIC.');
   if (file.size === 0) throw new Error('El archivo está vacío.');
@@ -145,11 +194,6 @@ export async function uploadDocument(id: string, file: File, replaceFile = false
     throw new Error(
       'El almacenamiento está en modo simulado. Configura Supabase Storage para subir archivos reales.',
     );
-  const response = await fetch(signed.upload_url, {
-    method: 'PUT',
-    headers: { 'Content-Type': contentType, ...signed.required_headers },
-    body: file,
-  });
-  if (!response.ok) throw new Error('No se pudo subir el archivo.');
+  await uploadSignedFile(signed.upload_url, file, contentType, signed.required_headers);
   return api(`/documents/${id}/confirm`, { method: 'POST' });
 }

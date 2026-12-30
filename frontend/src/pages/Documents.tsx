@@ -421,6 +421,14 @@ export function PolicyDetail() {
           </section>
           <div className="facts">
             <div>
+              <small>Estado de vigencia</small>
+              <strong><Status value={policy.status} /></strong>
+            </div>
+            <div>
+              <small>Estado en el historial</small>
+              <strong>{policy.history_status === 'active' ? 'Activa' : 'Archivada'}</strong>
+            </div>
+            <div>
               <small>Desde</small>
               <strong>{date(policy.valid_from)}</strong>
             </div>
@@ -441,6 +449,24 @@ export function PolicyDetail() {
               </strong>
             </div>
           </div>
+          {policy.archived_at && (
+            <p className="notice">Archivada el {date(policy.archived_at)}.</p>
+          )}
+          {policy.previous_policy_id && (
+            <Link
+              className="card reminder-cta"
+              to={`/vehiculos/${id}/polizas/${policy.previous_policy_id}`}
+            >
+              <span className="tile-icon">
+                <Icon name="shield" />
+              </span>
+              <div>
+                <strong>Ver póliza anterior</strong>
+                <p>Consultar la vigencia y los datos de la renovación anterior.</p>
+              </div>
+              <Icon name="chevron" />
+            </Link>
+          )}
           {policy.claims_phone && (
             <a className="button full" href={`tel:${policy.claims_phone}`}>
               Llamar a siniestros

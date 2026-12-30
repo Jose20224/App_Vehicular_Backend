@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { v7 } from 'uuid';
-import { api } from '../api';
+import { api, uploadVehiclePhoto } from '../api';
 import { useSession } from '../session';
 import {
   Confirm,
@@ -19,7 +19,7 @@ import {
   useAction,
   useApiQuery,
 } from '../ui';
-import type { Collection, DocumentRecord, Vehicle } from '../models';
+import type { Collection, DocumentRecord, Policy, Vehicle } from '../models';
 export function Dashboard() {
   const { user } = useSession();
   const query = useApiQuery<Collection<Vehicle>>('/vehicles?limit=50');
@@ -120,8 +120,10 @@ export function VehicleDetail() {
   const { id } = useParams();
   const vehicle = useApiQuery<Vehicle>(`/vehicles/${id}`);
   const docs = useApiQuery<Collection<DocumentRecord>>(`/vehicles/${id}/documents`);
+  const policies = useApiQuery<Collection<Policy>>(`/vehicles/${id}/policies`);
   const action = useAction();
   const [confirm, setConfirm] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const navigate = useNavigate();
   const cache = useQueryClient();
   return (
@@ -150,9 +152,41 @@ export function VehicleDetail() {
                 <strong>{vehicle.data.mileage_km?.toLocaleString('es-NI') ?? '—'} km</strong>
               </div>
             </div>
+            <form
+              className="card stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void action.run(async () => {
+                  if (!photoFile) throw new Error('Selecciona una fotografía.');
+                  await uploadVehiclePhoto(id!, photoFile);
+                  await cache.invalidateQueries({ queryKey: ['api'] });
+                  setPhotoFile(null);
+                });
+              }}
+            >
+              <div>
+                <strong>{vehicle.data.photo_url ? 'Cambiar fotografía' : 'Agregar fotografía'}</strong>
+                <p className="fine">La fotografía aparecerá en la tarjeta de tu vehículo.</p>
+              </div>
+              <label>
+                Seleccionar imagen
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  required
+                  onChange={(event) => setPhotoFile(event.target.files?.[0] || null)}
+                />
+              </label>
+              <small>JPG, PNG o WEBP. El límite predeterminado es 5 MB; el servidor aplica el límite configurado.</small>
+              <Submit pending={action.pending}>
+                {vehicle.data.photo_url ? 'Subir nueva fotografía' : 'Subir fotografía'}
+              </Submit>
+            </form>
           </>
         )
       )}
+      <ErrorNotice error={action.error} />
+
       <div className="section-heading">
         <h2>Documentos</h2>
         <Link to={`/vehiculos/${id}/documentos/nuevo`} className="text-button">
@@ -182,11 +216,38 @@ export function VehicleDetail() {
           </Empty>
         )
       )}
-      <Link className="button secondary full" to={`/vehiculos/${id}/polizas/nueva`}>
-        <Icon name="shield" />
-        Registrar o renovar póliza
-      </Link>
-      <ErrorNotice error={action.error} />
+
+      <div className="section-heading">
+        <h2>Historial de pólizas</h2>
+        <Link to={`/vehiculos/${id}/polizas/nueva`} className="text-button">
+          + Registrar o renovar
+        </Link>
+      </div>
+      <ErrorNotice error={policies.error} />
+      {policies.isPending ? (
+        <Loading />
+      ) : policies.data?.items.length ? (
+        <div className="stack">
+          {policies.data.items.map((policy) => (
+            <Row
+              key={policy.id}
+              icon="shield"
+              title={`${policy.insurer?.name || policy.other_insurer_name || 'Aseguradora'} · ${policy.policy_number}`}
+              subtitle={`Vigencia: ${date(policy.valid_from)} – ${date(policy.valid_until)} · ${policy.history_status === 'active' ? 'Activa' : 'Archivada'}`}
+              to={`/vehiculos/${id}/polizas/${policy.id}`}
+            >
+              <Status value={policy.status} />
+            </Row>
+          ))}
+        </div>
+      ) : (
+        !policies.error && (
+          <Empty title="Sin pólizas registradas">
+            Aquí aparecerá la póliza vigente y el historial de renovaciones.
+          </Empty>
+        )
+      )}
+
       <button className="text-button danger-text full" onClick={() => setConfirm(true)}>
         Eliminar vehículo
       </button>

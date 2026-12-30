@@ -47,3 +47,9 @@ Las respuestas de error siguen la forma:
 ```
 
 La ruta `GET /docs-json` es la fuente OpenAPI generada por los controladores activos. Sincronizar tipos con `OPENAPI_URL=... npm run openapi:types` antes de una release.
+
+### Interacciones de vehículo y pólizas
+
+- `VehicleDetail` permite subir o reemplazar la foto del vehículo mediante las rutas privadas de subida firmada y confirmación. Formatos admitidos: JPEG, PNG y WEBP; límite predeterminado del servidor: 5 MiB.
+- `VehicleDetail` muestra la lista de pólizas del vehículo, incluidas las renovaciones archivadas. Cada registro abre `PolicyDetail`.
+- `PolicyDetail` distingue el estado de vigencia (`vigente`, `por_vencer`, `vencido`) del estado histórico (`active` o `archived`) y enlaza con la póliza anterior cuando existe.

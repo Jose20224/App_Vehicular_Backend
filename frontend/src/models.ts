@@ -20,6 +20,7 @@ export interface Vehicle {
   alias: string | null;
   color: string | null;
   mileage_km: number | null;
+  photo_status?: string | null;
   photo_url?: string | null;
 }
 export interface DocumentRecord {
@@ -42,6 +43,10 @@ export interface Policy {
   other_insurer_name: string | null;
   valid_from: string;
   valid_until: string;
+  status: 'vigente' | 'por_vencer' | 'vencido';
+  history_status: 'active' | 'archived';
+  previous_policy_id: string | null;
+  archived_at: string | null;
   currency: string;
   premium: string | null;
   deductible: string | null;
