@@ -277,7 +277,7 @@ describe('AuthService — seguridad de correo y contraseña', () => {
         clientVersion: '0.1.2',
       }),
     }));
-    expect(tx.refreshToken.create).toHaveBeenCalledOnce();
+    expect(tx.refreshToken.create).toHaveBeenCalledTimes(1);
     expect(redis.client.del).toHaveBeenCalledWith(
       expect.stringContaining('auth:email:login:attempts:v1:'),
       expect.stringContaining('auth:email:login:lock:v1:'),
@@ -373,7 +373,7 @@ describe('AuthService — seguridad de correo y contraseña', () => {
     expect((thrown as UnauthorizedException).getResponse()).toMatchObject({
       code: 'INVALID_CREDENTIALS',
     });
-    expect(redis.client.eval).toHaveBeenCalledOnce();
+    expect(redis.client.eval).toHaveBeenCalledTimes(1);
     expect(prisma.consentLog.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });

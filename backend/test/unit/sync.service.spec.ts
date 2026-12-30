@@ -141,7 +141,7 @@ describe('SyncService — autorización y contrato de sincronización', () => {
     expect(prisma.syncChannelState.findUnique).toHaveBeenCalledWith({
       where: { deviceId_channel: { deviceId, channel: 'all' } },
     });
-    expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('rechaza identificadores de mutación duplicados en un mismo lote', async () => {
@@ -160,8 +160,8 @@ describe('SyncService — autorización y contrato de sincronización', () => {
     } as unknown as PushSyncDto;
 
     await expect(service.push(authenticatedUser(), body)).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.user.findFirst).toHaveBeenCalledOnce();
-    expect(prisma.syncDevice.findFirst).toHaveBeenCalledOnce();
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.syncDevice.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 });
