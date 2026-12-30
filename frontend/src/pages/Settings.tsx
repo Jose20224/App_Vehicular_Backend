@@ -10,7 +10,7 @@ import { api, deviceId } from '../api';
 import { AppUpdatePrompt } from '../components/AppUpdatePrompt';
 import { getInstalledAppInfo } from '../updater';
 import { useSession } from '../session';
-import type { AppNotification, Collection, Contact, Preferences, Profile } from '../models';
+import type { AppNotification, Collection, Contact, Preferences, Profile, SessionDevice } from '../models';
 import {
   Confirm,
   Empty,

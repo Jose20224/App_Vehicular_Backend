@@ -8,6 +8,7 @@ export interface Profile {
   display_name: string;
   phone: string | null;
   email: string | null;
+  email_verified_at?: string | null;
   role: string;
 }
 export interface Vehicle {
@@ -65,6 +66,8 @@ export interface Collection<T> {
 export interface CatalogItem {
   id: string;
   name: string;
+  brand_id?: string;
+  vehicle_category?: string;
   phone?: string;
   phone_e164?: string;
 }
@@ -118,6 +121,15 @@ export interface Assistance {
   address_reference_text: string;
   created_at: string;
   provider?: { name: string } | null;
+}
+export interface SessionDevice {
+  id: string;
+  platform: 'android' | 'ios' | 'web';
+  device_label: string | null;
+  client_version: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+  is_current: boolean;
 }
 export interface AppNotification {
   id: string;
