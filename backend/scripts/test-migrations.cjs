@@ -568,7 +568,7 @@ async function main() {
       '  datasource: { url: process.env.DATABASE_MIGRATION_URL },',
       '});',
       '',
-    ].join('\\n'));
+    ].join('\n'));
     execFileSync(process.execPath, [cli, 'migrate', 'deploy', '--config', rollbackConfigPath], {
       cwd: ROOT,
       stdio: 'inherit',
