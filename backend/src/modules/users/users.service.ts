@@ -533,7 +533,10 @@ export class UsersService {
 
   async finalizePendingDeletion(userId: string): Promise<Record<string, unknown>> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || user.status === 'deleted') throw this.localPurgeRequired();
+    if (!user) throw this.localPurgeRequired();
+    if (user.status === 'deleted') {
+      return { status: 'deleted', files_cleanup: 'deleted' };
+    }
     if (user.status !== 'deletion_pending') {
       return { status: user.status, files_cleanup: 'not_required' };
     }

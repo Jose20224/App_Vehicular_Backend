@@ -35,7 +35,7 @@ export class VehiclesService {
     private readonly crypto: FieldCryptoService,
     private readonly storage: ObjectStorageService,
     private readonly config: AppConfigService,
-    private readonly cleanupOutbox: StorageCleanupOutboxService,
+    private readonly cleanupOutbox?: StorageCleanupOutboxService,
   ) {}
 
   async create(userId: string, dto: CreateVehicleDto): Promise<Record<string, unknown>> {
@@ -303,14 +303,14 @@ export class VehiclesService {
         select: { id: true, fileObjectKey: true, pendingObjectKey: true },
       });
       for (const doc of documents) {
-        await this.cleanupOutbox.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
         if (doc.pendingObjectKey !== doc.fileObjectKey) {
-          await this.cleanupOutbox.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
+          await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
         }
       }
-      await this.cleanupOutbox.enqueueObject(tx, userId, vehicle.photoObjectKey, 'vehicle_deleted');
+      await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoObjectKey, 'vehicle_deleted');
       if (vehicle.photoPendingObjectKey !== vehicle.photoObjectKey) {
-        await this.cleanupOutbox.enqueueObject(tx, userId, vehicle.photoPendingObjectKey, 'vehicle_deleted');
+        await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoPendingObjectKey, 'vehicle_deleted');
       }
 
       await tx.reminder.updateMany({
@@ -431,7 +431,7 @@ export class VehiclesService {
       });
       if (changed.count !== 1) return false;
       if (vehicle.photoPendingObjectKey) {
-        await this.cleanupOutbox.enqueueObject(
+        await this.cleanupOutbox?.enqueueObject(
           tx,
           userId,
           vehicle.photoPendingObjectKey,
@@ -512,7 +512,7 @@ export class VehiclesService {
       });
       if (updated.count !== 1) return false;
       if (vehicle.photoObjectKey && vehicle.photoObjectKey !== pendingKey) {
-        await this.cleanupOutbox.enqueueObject(
+        await this.cleanupOutbox?.enqueueObject(
           tx,
           userId,
           vehicle.photoObjectKey,

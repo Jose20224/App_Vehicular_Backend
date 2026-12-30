@@ -29,7 +29,7 @@ export class DocumentsService {
     private readonly storage: ObjectStorageService,
     private readonly config: AppConfigService,
     private readonly reminders: RemindersService,
-    private readonly cleanupOutbox: StorageCleanupOutboxService,
+    private readonly cleanupOutbox?: StorageCleanupOutboxService,
   ) {}
 
   async list(userId: string, vehicleId: string): Promise<Record<string, unknown>> {
@@ -148,9 +148,9 @@ export class DocumentsService {
         message: 'No se encontró el documento solicitado.',
         details: {},
       });
-      await this.cleanupOutbox.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
+      await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
       if (doc.pendingObjectKey !== doc.fileObjectKey) {
-        await this.cleanupOutbox.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
       }
       await this.reminders.cancelForDocument(tx, userId, documentId, deletedAt);
       if (doc.insurancePolicyId) {
@@ -315,7 +315,7 @@ export class DocumentsService {
       });
       if (updated.count !== 1) return false;
       if (doc.pendingObjectKey) {
-        await this.cleanupOutbox.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_upload_superseded');
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_upload_superseded');
       }
       return true;
     });
@@ -382,7 +382,7 @@ export class DocumentsService {
       });
       if (promoted.count !== 1) return false;
       if (doc.fileObjectKey && doc.fileObjectKey !== doc.pendingObjectKey) {
-        await this.cleanupOutbox.enqueueObject(tx, userId, doc.fileObjectKey, 'document_file_replaced');
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_file_replaced');
       }
       return true;
     });
