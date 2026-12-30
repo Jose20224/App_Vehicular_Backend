@@ -6,7 +6,7 @@ export type OtpMode = 'mock' | 'twilio';
 export type DatabaseSslMode = 'disable' | 'require' | 'verify-full';
 export type FcmMode = 'mock' | 'firebase';
 export type AssistanceNotificationMode = 'mock' | 'twilio';
-export type EmailMode = 'mock' | 'resend';
+export type EmailMode = 'mock' | 'smtp';
 
 export interface AppEnvironment {
   nodeEnv: NodeEnvironment;
@@ -44,8 +44,11 @@ export interface AppEnvironment {
   otpLockMinutes: number;
   consentPolicyVersion: string;
   emailMode: EmailMode;
-  resendApiKey?: string;
-  emailFrom?: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser?: string;
+  smtpAppPassword?: string;
   publicAppUrl: string;
   emailVerificationTtlSeconds: number;
   passwordResetTtlSeconds: number;
@@ -238,21 +241,34 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_VERIFY_SERVICE_SID.');
   }
 
-  const emailMode = (normalizedSource.EMAIL_MODE?.trim() || (nodeEnv === 'production' ? 'resend' : 'mock')) as EmailMode;
-  if (!['mock', 'resend'].includes(emailMode)) errors.push('EMAIL_MODE debe ser mock o resend.');
-  const resendApiKey = normalizedSource.RESEND_API_KEY?.trim() || undefined;
-  const emailFrom = normalizedSource.EMAIL_FROM?.trim() || undefined;
+  const emailMode = (normalizedSource.EMAIL_MODE?.trim() || (nodeEnv === 'production' ? 'smtp' : 'mock')) as EmailMode;
+  if (!['mock', 'smtp'].includes(emailMode)) errors.push('EMAIL_MODE debe ser mock o smtp.');
+  const smtpHost = normalizedSource.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  if (!/^[a-z0-9.-]+$/i.test(smtpHost) || smtpHost.startsWith('.') || smtpHost.endsWith('.')) {
+    errors.push('SMTP_HOST debe ser un nombre de host válido.');
+  }
+  const smtpPort = normalizedSource.SMTP_PORT?.trim()
+    ? integer(normalizedSource, 'SMTP_PORT', errors, 1, 65535)
+    : 587;
+  const smtpSecureRaw = normalizedSource.SMTP_SECURE?.trim().toLowerCase();
+  if (smtpSecureRaw && !['true', 'false'].includes(smtpSecureRaw)) {
+    errors.push('SMTP_SECURE solo acepta true o false.');
+  }
+  const smtpSecure = smtpSecureRaw ? smtpSecureRaw === 'true' : smtpPort === 465;
+  const smtpUser = normalizedSource.SMTP_USER?.trim().toLowerCase() || undefined;
+  const smtpAppPassword = normalizedSource.SMTP_APP_PASSWORD?.replace(/\s+/g, '') || undefined;
   const publicAppUrl = normalizedSource.PUBLIC_APP_URL?.trim() || 'http://localhost:5173';
   if (!isUrl(publicAppUrl, ['http:', 'https:'])) errors.push('PUBLIC_APP_URL debe ser una URL HTTP/HTTPS válida.');
-  if (emailFrom && (/[\r\n]/.test(emailFrom) || !emailFrom.includes('@'))) {
-    errors.push('EMAIL_FROM debe ser una dirección o nombre de remitente válido.');
-  }
-  if (emailMode === 'resend') {
-    if (!resendApiKey || resendApiKey.length < 20) errors.push('EMAIL_MODE=resend exige RESEND_API_KEY válido.');
-    if (!emailFrom) errors.push('EMAIL_MODE=resend exige EMAIL_FROM.');
+  if (emailMode === 'smtp') {
+    if (!smtpUser || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpUser)) {
+      errors.push('EMAIL_MODE=smtp exige SMTP_USER con una dirección de correo válida.');
+    }
+    if (!smtpAppPassword || smtpAppPassword.length !== 16) {
+      errors.push('EMAIL_MODE=smtp exige SMTP_APP_PASSWORD con la contraseña de aplicación de 16 caracteres.');
+    }
   }
   if (nodeEnv === 'production') {
-    if (emailMode !== 'resend') errors.push('Producción exige EMAIL_MODE=resend.');
+    if (emailMode !== 'smtp') errors.push('Producción exige EMAIL_MODE=smtp.');
     if (!publicAppUrl.startsWith('https://')) errors.push('Producción exige PUBLIC_APP_URL HTTPS.');
   }
 
@@ -442,8 +458,11 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     otpLockMinutes,
     consentPolicyVersion,
     emailMode,
-    resendApiKey,
-    emailFrom,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpAppPassword,
     publicAppUrl,
     emailVerificationTtlSeconds,
     passwordResetTtlSeconds,

@@ -318,4 +318,4 @@ Endpoints:
 - `POST /api/v1/auth/email/password-reset/request` y `POST /api/v1/auth/email/password-reset/confirm`.
 - `POST /api/v1/auth/email/password/change` (requiere Bearer).
 
-En producción configura `EMAIL_MODE=resend`, `RESEND_API_KEY`, `EMAIL_FROM` con un dominio verificado y `PUBLIC_APP_URL` HTTPS. Desarrollo utiliza `EMAIL_MODE=mock` y devuelve enlaces de depuración únicamente fuera de producción.
+En Render configura `EMAIL_MODE=smtp`, `SMTP_USER` con una cuenta Gmail y `SMTP_APP_PASSWORD` con una contraseña de aplicación de Google (no la contraseña normal), además de `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false` y `PUBLIC_APP_URL` HTTPS. La cuenta necesita verificación en dos pasos y permitir generar contraseñas de aplicación. Nodemailer exige STARTTLS en el puerto 587. Desarrollo utiliza `EMAIL_MODE=mock` y devuelve enlaces de depuración únicamente fuera de producción. No necesitas dominio propio.

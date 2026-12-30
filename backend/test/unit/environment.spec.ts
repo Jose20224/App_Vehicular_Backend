@@ -50,6 +50,30 @@ describe('validateEnvironment', () => {
     expect(config.assistanceRequestMaxPerHour).toBe(3);
   });
 
+  it('exige Gmail SMTP y normaliza espacios de la contraseña de aplicación', () => {
+    const env = {
+      ...validEnvironment(),
+      EMAIL_MODE: 'smtp',
+      SMTP_USER: 'vehicular.test@gmail.com',
+      SMTP_APP_PASSWORD: 'abcd efgh ijkl mnop',
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '587',
+      SMTP_SECURE: 'false',
+    };
+    const config = validateEnvironment(env);
+    expect(config.emailMode).toBe('smtp');
+    expect(config.smtpHost).toBe('smtp.gmail.com');
+    expect(config.smtpPort).toBe(587);
+    expect(config.smtpSecure).toBe(false);
+    expect(config.smtpUser).toBe('vehicular.test@gmail.com');
+    expect(config.smtpAppPassword).toBe('abcdefghijklmnop');
+  });
+
+  it('rechaza SMTP si falta la contraseña de aplicación', () => {
+    const env = { ...validEnvironment(), EMAIL_MODE: 'smtp', SMTP_USER: 'vehicular.test@gmail.com' };
+    expect(() => validateEnvironment(env)).toThrow(/SMTP_APP_PASSWORD/);
+  });
+
   it('no requiere ni expone la credencial de migración en la configuración runtime', () => {
     const env = validEnvironment();
     delete env.DATABASE_MIGRATION_URL;

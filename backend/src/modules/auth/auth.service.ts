@@ -10,6 +10,7 @@ import {
 import { TooManyRequestsException } from '../../common/exceptions/too-many-requests.exception';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import nodemailer from 'nodemailer';
 import { Prisma } from '../../generated/prisma/client';
 import { AppConfigService } from '../../config/config.module';
 import { PrismaService } from '../../database/prisma.service';
@@ -614,46 +615,55 @@ export class AuthService {
     if ((this.config.value.emailMode ?? 'mock') === 'mock') {
       return this.config.value.nodeEnv === 'production' ? undefined : link;
     }
-    const apiKey = this.config.value.resendApiKey;
-    const from = this.config.value.emailFrom;
-    if (!apiKey || !from) throw new ServiceUnavailableException({
+
+    const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpAppPassword } = this.config.value;
+    if (!smtpUser || !smtpAppPassword) throw new ServiceUnavailableException({
       code: 'EMAIL_DELIVERY_NOT_CONFIGURED',
       message: 'El servicio de correo no está configurado. Inténtalo nuevamente más tarde.',
       details: {},
     });
-    let response: Response;
+
+    const safeTitle = this.escapeHtml(title);
+    const safeDescription = this.escapeHtml(description);
+    const safeLabel = this.escapeHtml(buttonLabel);
+    const safeLink = this.escapeHtml(link);
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      // En el puerto 587 exige STARTTLS antes de autenticar.
+      requireTLS: !smtpSecure,
+      auth: { user: smtpUser, pass: smtpAppPassword },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
+      logger: false,
+      debug: false,
+    });
+
     try {
-      const safeTitle = this.escapeHtml(title);
-      const safeDescription = this.escapeHtml(description);
-      const safeLabel = this.escapeHtml(buttonLabel);
-      const safeLink = this.escapeHtml(link);
-      response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from,
-          to: [to],
-          subject,
-          html: `<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;color:#182230;line-height:1.5"><h1>${safeTitle}</h1><p>${safeDescription}</p><p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;background:#e87524;color:#fff;text-decoration:none;border-radius:8px">${safeLabel}</a></p><p>Si no solicitaste esta operación, ignora este mensaje.</p></body></html>`,
-          text: `${title}\n\n${description}\n\n${buttonLabel}: ${link}\n\nSi no solicitaste esta operación, ignora este mensaje.`,
-        }),
+      await transporter.sendMail({
+        from: { name: 'Registro Vehicular', address: smtpUser },
+        to,
+        subject,
+        text: `${title}\\n\\n${description}\\n\\n${buttonLabel}: ${link}\\n\\nSi no solicitaste esta operación, ignora este mensaje.`,
+        html: `<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;color:#182230;line-height:1.5"><h1>${safeTitle}</h1><p>${safeDescription}</p><p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;background:#e87524;color:#fff;text-decoration:none;border-radius:8px">${safeLabel}</a></p><p>Si no solicitaste esta operación, puedes ignorar este mensaje.</p></body></html>`,
       });
-    } catch {
+      return undefined;
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code ?? 'SMTP_ERROR')
+        : 'SMTP_ERROR';
+      this.logger.error(`No fue posible enviar el correo por SMTP (código ${code}).`);
       throw new ServiceUnavailableException({
         code: 'EMAIL_DELIVERY_UNAVAILABLE',
-        message: 'No fue posible enviar el correo. Puedes solicitar un nuevo enlace más tarde.',
+        message: 'No fue posible enviar el correo. Verifica la configuración o inténtalo nuevamente más tarde.',
         details: {},
       });
+    } finally {
+      transporter.close();
     }
-    if (!response.ok) {
-      this.logger.error(`El proveedor de correo rechazó el envío (HTTP ${response.status}).`);
-      throw new ServiceUnavailableException({
-        code: 'EMAIL_DELIVERY_UNAVAILABLE',
-        message: 'No fue posible enviar el correo. Puedes solicitar un nuevo enlace más tarde.',
-        details: {},
-      });
-    }
-    return undefined;
   }
 
   private invalidEmailActionToken(): UnauthorizedException {
