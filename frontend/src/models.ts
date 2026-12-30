@@ -110,9 +110,12 @@ export interface Assistance {
 }
 export interface AppNotification {
   id: string;
-  title: string;
-  description?: string;
-  body?: string;
+  reminder_id?: string | null;
+  document_id?: string | null;
+  lead_time_days?: number;
+  title?: string | null;
+  description?: string | null;
+  body?: string | null;
   read_at?: string | null;
   created_at: string;
 }

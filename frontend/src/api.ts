@@ -49,6 +49,9 @@ export function deviceId() {
   }
   return id;
 }
+export function resetDeviceId() {
+  localStorage.removeItem('registro.device.v1');
+}
 async function decode<T>(response: Response): Promise<T> {
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok)
