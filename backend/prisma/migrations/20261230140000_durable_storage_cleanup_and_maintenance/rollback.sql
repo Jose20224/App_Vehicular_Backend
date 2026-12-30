@@ -1,4 +1,5 @@
 BEGIN;
+REVOKE DELETE ON public.processed_mutations FROM app_runtime;
 DROP TABLE IF EXISTS public.storage_cleanup_tasks;
 ALTER TABLE public.vehicles
   DROP CONSTRAINT IF EXISTS chk_vehicles_photo_pending_metadata;

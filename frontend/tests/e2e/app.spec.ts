@@ -13,7 +13,19 @@ async function prepare(page: Page) {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace('/api/v1', '');
     let data: unknown = {};
-    if (path === '/auth/email/login')
+    if (path === '/catalogs/vehicle-brands') {
+      data = { items: [{ id: 'brand-toyota', name: 'Toyota' }], count: 1 };
+    } else if (path === '/catalogs/vehicle-models') {
+      data = {
+        items: [{
+          id: 'model-hilux',
+          name: 'Hilux',
+          brand_id: 'brand-toyota',
+          vehicle_category: 'automobile',
+        }],
+        count: 1,
+      };
+    } else if (path === '/auth/email/login')
       data = {
         tokens: { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 900 },
         is_new_user: false,
@@ -57,8 +69,8 @@ test('creates a vehicle with a v7 id and actual DTO fields', async ({ page }) =>
   await login(page);
   await page.getByRole('link', { name: 'Registrar mi primer vehículo' }).click();
   await page.getByLabel('Placa', { exact: true }).fill('M123456');
-  await page.getByLabel('Marca', { exact: true }).fill('Toyota');
-  await page.getByLabel('Modelo', { exact: true }).fill('Hilux');
+  await page.getByLabel('Marca', { exact: true }).selectOption('brand-toyota');
+  await page.getByLabel('Modelo', { exact: true }).selectOption('model-hilux');
   await page.getByRole('button', { name: 'Registrar vehículo' }).click();
   await expect(page.getByRole('heading', { name: 'Toyota Hilux', exact: true })).toBeVisible();
   expect(writes[0]).toMatchObject({
@@ -66,6 +78,8 @@ test('creates a vehicle with a v7 id and actual DTO fields', async ({ page }) =>
     plate: 'M123456',
     brand: 'Toyota',
     model: 'Hilux',
+    brand_id: 'brand-toyota',
+    model_id: 'model-hilux',
     vehicle_type: 'automobile',
   });
 });
