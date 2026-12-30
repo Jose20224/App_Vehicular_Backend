@@ -15,8 +15,10 @@
 | GET | `/api/v1/vehicles/:vehicle_id/documents` | Lista documentos propios activos |
 | POST | `/api/v1/vehicles/:vehicle_id/documents` | Registra con `pendiente_subida` |
 | GET | `/api/v1/documents/:id` | Consulta documento propio |
-| POST | `/api/v1/documents/:id/upload-url` | Genera PUT firmado de 5 minutos |
-| POST | `/api/v1/documents/:id/confirm` | Verifica objeto y establece `disponible` |
+| PATCH | `/api/v1/documents/:id` | Edita título, emisor y vigencias |
+| DELETE | `/api/v1/documents/:id` | Borrado lógico, cancelación de recordatorios y limpieza de archivos |
+| POST | `/api/v1/documents/:id/upload-url` | Genera PUT firmado; acepta `replace_file=true` para reemplazar |
+| POST | `/api/v1/documents/:id/confirm` | Verifica objeto y activa el archivo nuevo |
 | POST | `/api/v1/documents/:id/download-url` | GET firmado de 10 minutos |
 | GET | `/api/v1/vehicles/:vehicle_id/policies` | Historial de pólizas |
 | POST | `/api/v1/vehicles/:vehicle_id/policies` | Crea póliza y renueva/archiva la previa |
@@ -63,9 +65,17 @@ Todas las rutas privadas filtran por `user_id`; las rutas bajo vehículo comprue
 2. Solicitar URL con `content_type` y `size_bytes`; tipos PDF, JPEG, PNG, HEIC; máximo 10 MiB. La key es aleatoria y la genera el backend.
 3. Subir directamente a S3 con los headers firmados.
 4. Confirmar: backend verifica HEAD, tamaño y MIME declarado, y lee los primeros bytes para detectar firma real PDF/JPEG/PNG/HEIC. Solo después cambia a `disponible`.
-5. Si falta confirmación, el registro permanece `pendiente_subida`. El cliente no borra el archivo local hasta recibir la respuesta de confirmación.
+5. Si falta confirmación, el registro permanece en su estado anterior. El cliente no borra el archivo local hasta recibir la respuesta de confirmación.
 
 La URL GET firmada dura 10 minutos. La URL PUT dura 5 minutos. Mientras una URL PUT siga vigente, la API no emite otra para la misma carga; después de expirar, una nueva URL usa una key distinta para impedir que una URL antigua sobrescriba el objeto confirmado. Producción no permite completar confirmación si el backend no pudo inspeccionar el objeto real.
+
+### Reemplazar el archivo
+
+Para reemplazar un archivo disponible, solicitar `POST /documents/:id/upload-url` con `replace_file: true`, además de los metadatos normales. El documento continúa en estado `disponible` y conserva la key, el nombre y los metadatos del archivo actual mientras la nueva carga está pendiente. Al confirmar, el backend valida tamaño, MIME y firma real, cambia la referencia y solo entonces intenta eliminar el objeto anterior. Si la validación falla, el documento anterior permanece disponible. La limpieza del objeto reemplazado es best-effort y todavía no usa una outbox persistente; esa limitación queda pendiente.
+
+### Eliminar el documento
+
+`DELETE /documents/:id` verifica el propietario y marca `deleted_at`, conserva las keys privadas en el tombstone para facilitar una posible reconciliación, cancela los recordatorios activos e intenta retirar los objetos almacenados. Si el documento pertenece a una póliza, la póliza vinculada también se marca como eliminada y archivada para que no permanezca en el historial activo sin su documento. El ID eliminado no se reutiliza y el recurso deja de aparecer en las consultas normales.
 
 ## Pólizas y vigencia
 

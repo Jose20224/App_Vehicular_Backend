@@ -75,7 +75,7 @@ function makeRelease(version = '0.2.0', versionCode = 2, overrides: Record<strin
   };
   const release = {
     draft: false,
-    prerelease: true,
+    prerelease: false,
     tag_name: tagName,
     published_at: '2026-12-29T12:00:00Z',
     assets: [
@@ -163,11 +163,91 @@ describe('AppReleaseService', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=20`,
+      `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100`,
     );
     expect(fetchMock.mock.calls[1][0]).toBe(
       `https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.2.0/latest-android.json`,
     );
+  });
+
+  it('busca el Release estable más reciente que tenga manifiesto del canal solicitado', async () => {
+    const fetchMock = jest.fn();
+    const fixture = makeRelease('0.2.0', 2);
+    const newerPrerelease = {
+      ...makeRelease('0.4.0', 4).release,
+      prerelease: true,
+    };
+    const newerStableWithoutManifest = {
+      ...makeRelease('0.3.0', 3).release,
+      assets: [],
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([
+        newerPrerelease,
+        newerStableWithoutManifest,
+        fixture.release,
+      ]))
+      .mockResolvedValueOnce(jsonResponse(fixture.manifest));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const service = new AppReleaseService(makeConfig());
+
+    const result = await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    expect(result).toMatchObject({
+      configured: true,
+      latest_version: '0.2.0',
+      latest_version_code: 2,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      `https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.2.0/latest-android.json`,
+    );
+  });
+
+  it('envía token opcional solo a la API de GitHub Releases', async () => {
+    const fetchMock = jest.fn();
+    mockPublishedRelease(fetchMock);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const service = new AppReleaseService(
+      makeConfig({ githubReleasesToken: 'test-only-github-token' }),
+    );
+
+    await service.checkVersion({ platform: 'android', versionCode: 1 });
+
+    const apiRequest = fetchMock.mock.calls[0][1] as RequestInit;
+    const manifestRequest = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(new Headers(apiRequest.headers).get('authorization')).toBe(
+      'Bearer test-only-github-token',
+    );
+    expect(new Headers(manifestRequest.headers).has('authorization')).toBe(false);
+  });
+
+  it('mantiene caché independiente por canal', async () => {
+    const stable = makeRelease('0.2.0', 2);
+    const beta = makeRelease('0.3.0-beta.1', 3, { channel: 'beta' });
+    beta.release.prerelease = true;
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(jsonResponse([stable.release, beta.release]))
+      .mockResolvedValueOnce(jsonResponse(stable.manifest))
+      .mockResolvedValueOnce(jsonResponse([stable.release, beta.release]))
+      .mockResolvedValueOnce(jsonResponse(beta.manifest));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const service = new AppReleaseService(makeConfig());
+
+    const stableResult = await service.checkVersion({
+      platform: 'android', channel: 'stable', versionCode: 1,
+    });
+    const betaResult = await service.checkVersion({
+      platform: 'android', channel: 'beta', versionCode: 1,
+    });
+
+    expect(stableResult.latest_version).toBe('0.2.0');
+    expect(betaResult).toMatchObject({
+      configured: true,
+      channel: 'beta',
+      latest_version: '0.3.0-beta.1',
+      latest_version_code: 3,
+    });
   });
 
   it('usa caché para no consultar GitHub en cada solicitud del cliente', async () => {
@@ -279,6 +359,11 @@ describe('AppReleaseService', () => {
     const fetchMock = jest.fn();
     const fixture = makeRelease('0.2.0', 2);
     fixture.release.tag_name = 'v0.1.9';
+    const manifestAsset = fixture.release.assets.find((asset) => asset.name === 'latest-android.json');
+    if (manifestAsset) {
+      manifestAsset.browser_download_url =
+        `https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.1.9/latest-android.json`;
+    }
     fetchMock
       .mockResolvedValueOnce(jsonResponse([fixture.release]))
       .mockResolvedValueOnce(jsonResponse(fixture.manifest));
@@ -332,5 +417,12 @@ describe('AppReleaseService', () => {
     });
     expect(valid.appAndroidMinVersionCode).toBe(2);
     expect(valid.appAndroidForceUpdate).toBe(false);
+    expect(valid.githubReleasesToken).toBeUndefined();
+
+    const authenticated = validateEnvironment({
+      ...VALID_BASE_ENV,
+      GITHUB_RELEASES_TOKEN: '  test-only-github-token  ',
+    });
+    expect(authenticated.githubReleasesToken).toBe('test-only-github-token');
   });
 });

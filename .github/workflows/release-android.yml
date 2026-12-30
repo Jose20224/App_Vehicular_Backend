@@ -237,7 +237,8 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Registro S.A. ${{ steps.meta.outputs.version }}
-          prerelease: true
+          prerelease: false
+          make_latest: true
           generate_release_notes: true
           files: |
             release-assets/*.apk

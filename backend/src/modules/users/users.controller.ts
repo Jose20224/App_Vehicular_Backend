@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { UsersService } from './users.service';
@@ -21,6 +21,19 @@ export class UsersController {
   @ApiOperation({ summary: 'Actualizar nombre visible y correo del perfil propio.' })
   patchMe(@CurrentUser() user: AuthenticatedUser, @Body() dto: PatchMeDto) {
     return this.users.patchMe(user.id, dto);
+  }
+
+  @Get('devices')
+  @ApiOperation({ summary: 'Listar los dispositivos activos asociados a la cuenta.' })
+  listDevices(@CurrentUser() user: AuthenticatedUser) {
+    return this.users.listDevices(user.id, user.device_id);
+  }
+
+  @Delete('devices/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Revocar el acceso de un dispositivo y sus sesiones.' })
+  revokeDevice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.users.revokeDevice(user.id, id, user.device_id);
   }
 
   @Post('devices')

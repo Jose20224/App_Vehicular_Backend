@@ -176,7 +176,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `id` | `uuid` | PK; generado por servidor o cliente en la petición de registro. No se usa como entidad offline de negocio. |
 | `user_id` | `uuid` | FK `users.id`, obligatorio. |
 | `sync_device_id` | `uuid NULL` | FK lógica a `sync_devices.id`. |
-| `platform` | `varchar(16)` | `android`, `ios` u otra plataforma explícitamente soportada. |
+| `platform` | `varchar(16)` | `android`, `ios`, `web` u otra plataforma explícitamente soportada. |
 | `token_ciphertext` | `bytea` | Token FCM cifrado. |
 | `token_nonce` / `token_tag` | `bytea` | Nonce/tag GCM. |
 | `token_encrypted_dek` | `bytea` | Data key cifrada. |
@@ -1200,3 +1200,34 @@ Este addendum prevalece sobre los campos/estados de las secciones 8.1–8.4 ante
 - `WorkshopContactEvent` es técnico y no sync-ready; contiene únicamente taller, tipo `call|whatsapp|route_click` y fecha. No conserva identificadores del visitante.
 - Los talleres y sus subregistros conservan triggers de `sync_version` como metadata para una futura sincronización B2B, pero no se agregan a los canales/allow-list del conductor B5S.
 - `workshops.location` usa `geography(Point,4326)` y GiST. Búsqueda usa `ST_DWithin`; `search_document` usa TSVECTOR generado e índice GIN. Horario se interpreta exclusivamente en `America/Managua`.
+
+
+## Addendum — outbox de limpieza y campos de carga pendiente (2026-12-30)
+
+### `vehicles.photo_pending_url_issued_at`
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `photo_pending_url_issued_at` | `timestamptz(6) NULL` | Instante UTC en que se emitió la URL firmada para la foto pendiente. Debe ser no nulo mientras `photo_pending_object_key` esté presente; se limpia al confirmar, cancelar o reconciliar una subida abandonada. |
+
+### `storage_cleanup_tasks` — `StorageCleanupTask`
+
+Outbox backend para borrar objetos o prefijos de Supabase Storage sin depender de que la API complete el borrado remoto dentro de la solicitud HTTP.
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `id` | `uuid` | PK generada por PostgreSQL. |
+| `user_id` | `uuid` | Propietario de la tarea; FK a `users.id`. |
+| `bucket_name` | `varchar(100)` | Bucket donde existe el objeto. |
+| `object_key` | `varchar(700)` | Ruta relativa dentro del bucket, sin ruta absoluta ni traversal. |
+| `is_prefix` | `boolean` | `true` solicita borrado recursivo del prefijo; `false` borra un único objeto. |
+| `reason` | `varchar(40)` | Motivo controlado: borrado/reemplazo de documentos/fotos, subida abandonada o eliminación de cuenta. |
+| `status` | `varchar(16)` | `pending`, `processing`, `failed` o `completed`. |
+| `attempt_count` | `integer` | Número de reclamaciones/intentos. |
+| `next_attempt_at` | `timestamptz(6)` | Momento desde el que se puede reintentar. |
+| `locked_at` | `timestamptz(6) NULL` | Marca para recuperar tareas cuyo worker murió durante el procesamiento. |
+| `last_error` | `varchar(80) NULL` | Código genérico; no almacena el detalle del proveedor. |
+| `created_at`, `updated_at` | `timestamptz(6)` | Auditoría técnica. |
+| `completed_at` | `timestamptz(6) NULL` | Fecha de borrado confirmado. |
+
+**Integridad:** unique `(bucket_name, object_key, reason)`, CHECK de estados/motivos/ruta y política RLS de servicio. Índices `idx_storage_cleanup_due` y `idx_storage_cleanup_owner_reason_status`. La aplicación runtime puede actualizar y borrar tareas por el worker; no se expone esta tabla al cliente móvil.

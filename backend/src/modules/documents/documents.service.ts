@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { FieldCryptoService } from '../../security/field-crypto.service';
+import { StorageCleanupOutboxService } from '../../security/storage-cleanup-outbox.service';
 import { ObjectStorageService } from '../../storage/object-storage.service';
 import { AppConfigService } from '../../config/config.module';
 import type { CreateVehicleDocumentDto } from './dto/create-vehicle-document.dto';
@@ -28,6 +29,7 @@ export class DocumentsService {
     private readonly storage: ObjectStorageService,
     private readonly config: AppConfigService,
     private readonly reminders: RemindersService,
+    private readonly cleanupOutbox?: StorageCleanupOutboxService,
   ) {}
 
   async list(userId: string, vehicleId: string): Promise<Record<string, unknown>> {
@@ -68,30 +70,103 @@ export class DocumentsService {
 
   async update(userId: string, documentId: string, dto: UpdateVehicleDocumentDto): Promise<Record<string, unknown>> {
     const current = await this.findOwnedDocument(userId, documentId);
-    if (current.insurancePolicyId && (dto.valid_from === null || dto.valid_until === null)) throw new BadRequestException({ code: 'POLICY_VALIDITY_REQUIRED', message: 'Una póliza debe conservar sus fechas de vigencia.', details: {} });
+    if (current.insurancePolicyId && (dto.valid_from === null || dto.valid_until === null)) {
+      throw new BadRequestException({ code: 'POLICY_VALIDITY_REQUIRED', message: 'Una póliza debe conservar sus fechas de vigencia.', details: {} });
+    }
     const validFrom = dto.valid_from !== undefined ? dto.valid_from : this.dateString(current.validFrom);
     const validUntil = dto.valid_until !== undefined ? dto.valid_until : this.dateString(current.validUntil);
     this.validateDates(validFrom ?? undefined, validUntil ?? undefined);
     const updated = await this.prisma.$transaction(async (tx) => {
-      const record = await tx.vehicleDocument.update({ where: { id: current.id }, data: {
-        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-        ...(dto.issuer_name !== undefined ? { issuerName: dto.issuer_name?.trim() || null } : {}),
-        ...(dto.valid_from !== undefined ? { validFrom: dto.valid_from ? this.toDate(dto.valid_from) : null } : {}),
-        ...(dto.valid_until !== undefined ? { validUntil: dto.valid_until ? this.toDate(dto.valid_until) : null } : {}),
-      } });
-      if (record.insurancePolicyId && (dto.valid_from !== undefined || dto.valid_until !== undefined)) {
-        await tx.insurancePolicy.updateMany({
-          where: { id: record.insurancePolicyId, userId, status: 'active', deletedAt: null },
-          data: {
-            ...(dto.valid_from !== undefined ? { validFrom: this.toDate(dto.valid_from!) } : {}),
-            ...(dto.valid_until !== undefined ? { validUntil: this.toDate(dto.valid_until!) } : {}),
-          },
+      const record = await tx.vehicleDocument.update({
+        where: { id: current.id },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.issuer_name !== undefined ? { issuerName: dto.issuer_name?.trim() || null } : {}),
+          ...(dto.valid_from !== undefined ? { validFrom: dto.valid_from ? this.toDate(dto.valid_from) : null } : {}),
+          ...(dto.valid_until !== undefined ? { validUntil: dto.valid_until ? this.toDate(dto.valid_until) : null } : {}),
+        },
+      });
+      if (record.insurancePolicyId) {
+        const policy = await tx.insurancePolicy.findFirst({
+          where: { id: record.insurancePolicyId, userId, deletedAt: null },
+          select: { id: true, insurerId: true },
         });
+        if (dto.issuer_name !== undefined && policy?.insurerId) {
+          throw new BadRequestException({
+            code: 'POLICY_ISSUER_MANAGED_BY_CATALOG',
+            message: 'El emisor de esta póliza proviene del catálogo de aseguradoras y no puede editarse como texto libre.',
+            details: {},
+          });
+        }
+        if (policy && (dto.valid_from !== undefined || dto.valid_until !== undefined || dto.issuer_name !== undefined)) {
+          if (dto.issuer_name !== undefined && !dto.issuer_name?.trim()) {
+            throw new BadRequestException({ code: 'POLICY_ISSUER_REQUIRED', message: 'Una póliza debe conservar el nombre de su aseguradora.', details: {} });
+          }
+          await tx.insurancePolicy.updateMany({
+            where: { id: record.insurancePolicyId, userId, deletedAt: null },
+            data: {
+              ...(dto.valid_from !== undefined ? { validFrom: this.toDate(dto.valid_from!) } : {}),
+              ...(dto.valid_until !== undefined ? { validUntil: this.toDate(dto.valid_until!) } : {}),
+              ...(dto.issuer_name !== undefined ? { otherInsurerName: dto.issuer_name!.trim() } : {}),
+            },
+          });
+        }
       }
       await this.reminders.regenerateForDocument(tx, userId, record.id);
       return record;
     });
     return this.documentResponse(updated);
+  }
+
+  async delete(userId: string, documentId: string): Promise<Record<string, unknown>> {
+    const deletedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.vehicleDocument.findFirst({
+        where: { id: documentId, userId, deletedAt: null },
+      });
+      if (!doc) throw new NotFoundException({
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'No se encontró el documento solicitado.',
+        details: {},
+      });
+      const updated = await tx.vehicleDocument.updateMany({
+        where: {
+          id: documentId,
+          userId,
+          deletedAt: null,
+          fileObjectKey: doc.fileObjectKey,
+          pendingObjectKey: doc.pendingObjectKey,
+        },
+        data: {
+          deletedAt,
+          fileObjectKey: null,
+          pendingObjectKey: null,
+          pendingContentType: null,
+          pendingSizeBytes: null,
+          pendingUrlIssuedAt: null,
+          pendingOriginalFileName: null,
+          fileContentType: null,
+          fileSizeBytes: null,
+        },
+      });
+      if (updated.count !== 1) throw new NotFoundException({
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'No se encontró el documento solicitado.',
+        details: {},
+      });
+      await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
+      if (doc.pendingObjectKey !== doc.fileObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
+      }
+      await this.reminders.cancelForDocument(tx, userId, documentId, deletedAt);
+      if (doc.insurancePolicyId) {
+        await tx.insurancePolicy.updateMany({
+          where: { id: doc.insurancePolicyId, userId, deletedAt: null },
+          data: { deletedAt, status: 'archived', archivedAt: deletedAt },
+        });
+      }
+    });
+    return { id: documentId, deleted_at: deletedAt.toISOString(), status: 'deleted' };
   }
 
   async createPolicy(userId: string, vehicleId: string, dto: CreateInsurancePolicyDto): Promise<Record<string, unknown>> {
@@ -187,39 +262,94 @@ export class DocumentsService {
 
   async createUploadUrl(userId: string, documentId: string, dto: CreateDocumentUploadUrlDto): Promise<Record<string, unknown>> {
     if (!ALLOWED_TYPES.has(dto.content_type)) throw this.fileTypeError();
-    if (dto.size_bytes > MAX_FILE_BYTES) throw new PayloadTooLargeException({ code: 'DOCUMENT_FILE_TOO_LARGE', message: 'El archivo supera el máximo permitido de 10 MB.', details: { max_bytes: MAX_FILE_BYTES } });
+    if (dto.size_bytes > MAX_FILE_BYTES) {
+      throw new PayloadTooLargeException({
+        code: 'DOCUMENT_FILE_TOO_LARGE',
+        message: 'El archivo supera el máximo permitido de 10 MB.',
+        details: { max_bytes: MAX_FILE_BYTES },
+      });
+    }
     const doc = await this.findOwnedDocument(userId, documentId);
-    if (doc.fileStatus === 'disponible') throw new ConflictException({ code: 'DOCUMENT_FILE_ALREADY_AVAILABLE', message: 'Este documento ya tiene un archivo disponible. Registra una nueva versión para reemplazarlo.', details: {} });
+    if (doc.fileStatus === 'disponible' && dto.replace_file !== true) {
+      throw new ConflictException({
+        code: 'DOCUMENT_FILE_ALREADY_AVAILABLE',
+        message: 'Este documento ya tiene un archivo. Indica replace_file=true para iniciar el reemplazo.',
+        details: {},
+      });
+    }
+    if (doc.fileStatus !== 'disponible' && dto.replace_file === true) {
+      throw new ConflictException({
+        code: 'DOCUMENT_REPLACEMENT_NOT_AVAILABLE',
+        message: 'Solo puedes reemplazar un archivo que ya esté disponible.',
+        details: {},
+      });
+    }
+
     const now = new Date();
     if (doc.pendingObjectKey && doc.pendingUrlIssuedAt) {
       const ageMs = now.getTime() - doc.pendingUrlIssuedAt.getTime();
       const ttlMs = this.config.value.supabaseStorageUploadTtlSeconds * 1000;
       if (ageMs < ttlMs) {
         const sameMetadata = doc.pendingContentType === dto.content_type && doc.pendingSizeBytes === BigInt(dto.size_bytes);
-        throw new ConflictException({ code: 'DOCUMENT_UPLOAD_ALREADY_PENDING',
+        throw new ConflictException({
+          code: 'DOCUMENT_UPLOAD_ALREADY_PENDING',
           message: sameMetadata
             ? 'La URL de subida anterior todavía puede utilizarse. Completa esa carga o espera a que expire antes de solicitar otra.'
             : 'Existe una subida con otros metadatos cuya URL todavía puede utilizarse. Espera a que expire antes de iniciar otra.',
-          details: { retry_after_seconds: Math.ceil((ttlMs - ageMs) / 1000) } });
+          details: { retry_after_seconds: Math.ceil((ttlMs - ageMs) / 1000) },
+        });
       }
     }
-    // Una URL nueva siempre usa una key nueva: una URL anterior nunca puede sobrescribir
-    // el objeto que el backend terminará confirmando. Las keys huérfanas se reconcilian por F-051.
-    const key = `users/${userId}/vehicles/${doc.vehicleId}/documents/${randomUUID()}`;
-    await this.prisma.vehicleDocument.update({ where: { id: doc.id }, data: {
-      fileStatus: 'pendiente_subida', pendingObjectKey: key, pendingContentType: dto.content_type,
-      pendingSizeBytes: BigInt(dto.size_bytes), pendingUrlIssuedAt: now,
-      originalFileName: this.safeFileName(dto.file_name),
-    } });
+
+    const key = ['users', userId, 'vehicles', doc.vehicleId, 'documents', randomUUID()].join('/');
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.vehicleDocument.updateMany({
+        where: {
+          id: doc.id,
+          userId,
+          deletedAt: null,
+          fileStatus: doc.fileStatus,
+          pendingObjectKey: doc.pendingObjectKey,
+        },
+        data: {
+          pendingObjectKey: key,
+          pendingContentType: dto.content_type,
+          pendingSizeBytes: BigInt(dto.size_bytes),
+          pendingUrlIssuedAt: now,
+          pendingOriginalFileName: this.safeFileName(dto.file_name),
+        },
+      });
+      if (updated.count !== 1) return false;
+      if (doc.pendingObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_upload_superseded');
+      }
+      return true;
+    });
+    if (!changed) {
+      throw new ConflictException({
+        code: 'DOCUMENT_UPLOAD_STATE_CHANGED',
+        message: 'El documento cambió mientras iniciabas la carga. Actualiza la pantalla e inténtalo de nuevo.',
+        details: {},
+      });
+    }
+
+    // The pointer is persisted before issuing the signed URL. If the provider call
+    // fails, the maintenance job can still age out and enqueue this pending key.
     const upload = await this.storage.createUploadUrl(key, dto.content_type, dto.size_bytes);
-    return { document_id: doc.id, file_status: 'pendiente_subida', upload_url: upload.url,
-      expires_in_seconds: upload.expiresInSeconds, required_headers: upload.requiredHeaders, simulated: upload.simulated };
+    return {
+      document_id: doc.id,
+      file_status: doc.fileStatus,
+      upload_url: upload.url,
+      expires_in_seconds: upload.expiresInSeconds,
+      required_headers: upload.requiredHeaders,
+      simulated: upload.simulated,
+    };
   }
 
   async confirmUpload(userId: string, documentId: string): Promise<Record<string, unknown>> {
     const doc = await this.findOwnedDocument(userId, documentId);
-    if (doc.fileStatus === 'disponible') return this.documentResponse(doc);
-    if (!doc.pendingObjectKey || !doc.pendingContentType || !doc.pendingSizeBytes) {
+    if (!doc.pendingObjectKey || !doc.pendingContentType || doc.pendingSizeBytes === null) {
+      if (doc.fileStatus === 'disponible') return this.documentResponse(doc);
       throw new ConflictException({ code: 'DOCUMENT_UPLOAD_NOT_STARTED', message: 'Primero solicita una URL firmada para subir el archivo.', details: {} });
     }
     const metadata = await this.storage.headObject(doc.pendingObjectKey);
@@ -240,10 +370,36 @@ export class DocumentsService {
     } else if (this.config.value.nodeEnv === 'production') {
       throw new UnprocessableEntityException({ code: 'DOCUMENT_FILE_CONTENT_UNVERIFIED', message: 'No se pudo verificar el contenido real del archivo.', details: {} });
     }
-    const updated = await this.prisma.vehicleDocument.update({ where: { id: doc.id }, data: {
-      fileStatus: 'disponible', fileObjectKey: doc.pendingObjectKey, fileContentType: actualType,
-      fileSizeBytes: doc.pendingSizeBytes, pendingObjectKey: null, pendingContentType: null, pendingSizeBytes: null, pendingUrlIssuedAt: null,
-    } });
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const promoted = await tx.vehicleDocument.updateMany({
+        where: { id: doc.id, userId, deletedAt: null, pendingObjectKey: doc.pendingObjectKey },
+        data: {
+          fileStatus: 'disponible',
+          fileObjectKey: doc.pendingObjectKey,
+          fileContentType: actualType,
+          fileSizeBytes: doc.pendingSizeBytes,
+          originalFileName: doc.pendingOriginalFileName ?? doc.originalFileName,
+          pendingObjectKey: null,
+          pendingContentType: null,
+          pendingSizeBytes: null,
+          pendingUrlIssuedAt: null,
+          pendingOriginalFileName: null,
+        },
+      });
+      if (promoted.count !== 1) return false;
+      if (doc.fileObjectKey && doc.fileObjectKey !== doc.pendingObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_file_replaced');
+      }
+      return true;
+    });
+    if (!changed) {
+      throw new ConflictException({
+        code: 'DOCUMENT_UPLOAD_SUPERSEDED',
+        message: 'Esta carga ya no es la versión pendiente del documento. Actualiza la pantalla.',
+        details: {},
+      });
+    }
+    const updated = await this.findOwnedDocument(userId, doc.id);
     return this.documentResponse(updated);
   }
 

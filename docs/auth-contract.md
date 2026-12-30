@@ -77,7 +77,7 @@ Request:
 }
 ```
 
-`device_id` debe ser UUID v7; `platform` es `android` o `ios`. `consent` es obligatorio cuando no existe una identidad activa con la versión de política ya aceptada. Para alta nueva siempre es obligatorio.
+`device_id` debe ser UUID v7; `platform` es `android`, `ios` o `web`. El token FCM solo se registra desde Android/iOS. `consent` es obligatorio cuando no existe una identidad activa con la versión de política ya aceptada. Para alta nueva siempre es obligatorio.
 
 Flujo transaccional:
 
@@ -115,44 +115,24 @@ Errores principales: `CONSENT_REQUIRED` (403), `CONSENT_VERSION_MISMATCH` (403),
 
 ### Acceso por correo electrónico y contraseña
 
-`POST /api/v1/auth/email/register` — público, `201 Created`.
+El registro crea la cuenta en estado `pending_verification`. No emite JWT ni registra un dispositivo hasta que la persona confirma un enlace enviado al correo indicado.
 
-Crea una cuenta de conductor sin requerir teléfono. Request:
+- `POST /api/v1/auth/email/register`: crea la cuenta, registra el consentimiento vigente y envía el enlace de verificación.
+- `POST /api/v1/auth/email/verification/request`: reenvía el enlace. La respuesta es genérica para no revelar si una dirección está registrada.
+- `POST /api/v1/auth/email/verification/confirm`: consume un token de un solo uso y activa la cuenta. Si la cuenta estaba suspendida antes de la migración, conserva ese estado.
+- `POST /api/v1/auth/email/login`: exige correo verificado, contraseña correcta y aceptación de la versión actual de privacidad cuando todavía no consta en `ConsentLog`.
+- `POST /api/v1/auth/email/password-reset/request` y `POST /api/v1/auth/email/password-reset/confirm`: recuperación con token aleatorio de un solo uso, hash SHA-256 almacenado y caducidad.
+- `POST /api/v1/auth/email/password/change`: cambio autenticado que exige la contraseña actual.
 
-```json
-{
-  "email": "usuario@ejemplo.com",
-  "password": "MiClaveSegura123!",
-  "display_name": "Nombre visible",
-  "device_id": "018bcfe5-6800-7abc-8def-0123456789ab",
-  "platform": "android",
-  "app_version": "0.1.2",
-  "consent": {
-    "policy_version": "privacy-local-v1",
-    "accepted": true
-  }
-}
-```
+Las contraseñas nuevas requieren al menos 12 caracteres (máximo 128). El login acepta temporalmente contraseñas anteriores más cortas para no bloquear cuentas existentes; la persona puede cambiarlas una vez autenticada. Cinco intentos fallidos por correo (configurable) activan un bloqueo temporal en Redis. Además permanece el rate limit general por IP.
 
-`consent` es obligatorio. `policy_version` debe coincidir exactamente con `CONSENT_POLICY_VERSION` del backend; en el móvil se configura mediante `VITE_CONSENT_POLICY_VERSION`. Si falta o no coincide, el servidor responde `403 CONSENT_REQUIRED` o `403 CONSENT_VERSION_MISMATCH`.
+Los tokens de verificación y recuperación nunca se guardan en claro. Al emitir un nuevo token se invalidan los anteriores del mismo propósito. Restablecer o cambiar la contraseña expira los refresh tokens de todas las sesiones; el cliente debe volver a iniciar sesión. Los access tokens ya emitidos conservan su vigencia máxima corta (por defecto 15 minutos).
 
-`POST /api/v1/auth/email/login` — público, `200 OK`. Request:
+**Proveedor de correo:** producción utiliza Gmail SMTP con Nodemailer. Configura `EMAIL_MODE=smtp`, `SMTP_USER` con la cuenta Gmail, `SMTP_APP_PASSWORD` con su contraseña de aplicación de 16 caracteres, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587` y `SMTP_SECURE=false`. La conexión exige STARTTLS antes de autenticar. La cuenta necesita verificación en dos pasos y debe permitir crear contraseñas de aplicación; no se usa la contraseña normal de Gmail. Desarrollo/pruebas pueden usar `EMAIL_MODE=mock`; solamente en esos entornos se devuelve `debug_link`. Los enlaces usan rutas hash (`/#/verificar-correo` y `/#/restablecer-contrasena`) porque el cliente utiliza `HashRouter`.
 
-```json
-{
-  "email": "usuario@ejemplo.com",
-  "password": "MiClaveSegura123!",
-  "device_id": "018bcfe5-6800-7abc-8def-0123456789ab",
-  "platform": "android",
-  "app_version": "0.1.2"
-}
-```
+La migración invalida las marcas de correo verificadas automáticamente por la implementación anterior. Las cuentas que dependían exclusivamente del correo pasan a `pending_verification`; las que tenían teléfono verificado conservan el acceso telefónico, pero deberán verificar el correo antes de usarlo para iniciar sesión. Las cuentas previamente suspendidas conservan ese estado al completar la verificación.
 
-Ambas rutas crean/actualizan el dispositivo y emiten el mismo par de tokens. No requieren `phone` ni OTP.
-
-**Bloqueos antes de piloto externo:** el código actual marca `email_verified_at` durante el registro sin enviar un desafío al buzón. El login email/password funciona, pero la propiedad del correo no está comprobada. Tampoco existe un endpoint de recuperación/restablecimiento de contraseña por correo. No usar la marca como prueba de titularidad o recuperación; implementar confirmación del correo y recuperación con tokens aleatorios de un solo uso, hash en base de datos, caducidad, límites y revocación de sesiones antes de invitar usuarios externos.
-
-El acceso con Google está deshabilitado hasta validar un ID token real en el servidor. No se debe volver a aceptar un `google_id` fabricado por el cliente.
+El acceso con Google permanece deshabilitado hasta validar un ID token real en el servidor.
 
 ## 4. Rotar refresh token
 
@@ -188,17 +168,21 @@ Revoca la familia asociada, el `SyncDevice` y los tokens FCM del dispositivo. Es
 
 ### `GET /api/v1/me`
 
-Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `phone`, `display_name`, `email`, `role`, `status`, `phone_verified_at`, `created_at`, `updated_at`.
+Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `phone`, `display_name`, `email`, `email_verified_at`, `role`, `status`, `phone_verified_at`, `created_at`, `updated_at`.
 
 ### `PATCH /api/v1/me`
 
 Permite actualizar únicamente `display_name`. El correo de acceso es de solo lectura y no se cambia hasta tener un flujo de verificación de la nueva dirección. El teléfono, rol, estado e IDs no se modifican por esta ruta. Un body sin `display_name` devuelve `400 EMPTY_PROFILE_UPDATE`.
 
-**Importante:** la autenticación email/password está implementada, pero la verificación real de la dirección aún no. Actualmente el registro asigna `email_verified_at` sin enviar confirmación. Es un bloqueo de seguridad previo a piloto externo.
+El registro por correo queda pendiente de verificación: no concede sesión hasta consumir el enlace de confirmación. `email_verified_at` se establece al completar esa verificación y el inicio de sesión rechaza cuentas que aún no la han completado.
 
 ## 7. Registrar token FCM del dispositivo
 
-`POST /api/v1/me/devices` — `200 OK` (operación de registro/rotación idempotente por token).
+`GET /api/v1/me/devices` lista los dispositivos activos del titular; no expone tokens FCM ni refresh tokens.
+
+`DELETE /api/v1/me/devices/:id` revoca un dispositivo propio, sus refresh tokens y el token FCM asociado.
+
+`POST /api/v1/me/devices` — `200 OK` (registro/rotación idempotente del token FCM; solo Android/iOS).
 
 Request:
 

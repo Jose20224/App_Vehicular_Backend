@@ -42,9 +42,26 @@ export class AccountStorageCleanupService {
       });
     }
   }
+ 
 
-  private async deletePrefix(prefix: string): Promise<void> {
-    const bucket = this.storageBucket();
+  async deletePath(
+    objectKey: string,
+    isPrefix: boolean,
+    bucketName?: string,
+  ): Promise<'deleted' | 'simulated'> {
+    if (this.config.value.storageMode === 'mock') return 'simulated';
+    const bucket = this.storageBucket(bucketName);
+    if (isPrefix) {
+      await this.deletePrefix(objectKey, bucket);
+      return 'deleted';
+    }
+
+    const { error } = await bucket.remove([objectKey]);
+    if (error) throw error;
+    return 'deleted';
+  }
+
+  private async deletePrefix(prefix: string, bucket = this.storageBucket()): Promise<void> {
     const normalized = prefix.replace(/\/+$/, '');
     const visitedFolders = new Set<string>();
     let offset = 0;
@@ -66,7 +83,7 @@ export class AccountStorageCleanupService {
           if (!visitedFolders.has(objectPath)) {
             visitedFolders.add(objectPath);
             newFolders += 1;
-            await this.deletePrefix(objectPath);
+            await this.deletePrefix(objectPath, bucket);
           }
         } else {
           files.push(objectPath);
@@ -87,8 +104,8 @@ export class AccountStorageCleanupService {
     }
   }
 
-  private storageBucket() {
-    const bucket = this.config.value.supabaseStorageBucket;
+  private storageBucket(bucketName?: string) {
+    const bucket = bucketName ?? this.config.value.supabaseStorageBucket;
     if (!this.supabase || !bucket) throw new Error('Supabase Storage no está inicializado.');
     return this.supabase.storage.from(bucket);
   }

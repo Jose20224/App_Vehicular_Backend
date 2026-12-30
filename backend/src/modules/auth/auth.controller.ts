@@ -6,7 +6,15 @@ import { AuthService } from './auth.service';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
+import {
+  ChangeEmailPasswordDto,
+  EmailActionTokenDto,
+  EmailAddressDto,
+  LoginEmailDto,
+  PasswordResetConfirmDto,
+  RegisterEmailDto,
+} from './dto/email-login.dto';
+import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Autenticación')
 @Controller('auth')
@@ -43,6 +51,45 @@ export class AuthController {
   @ApiOperation({ summary: 'Iniciar sesión con correo electrónico y contraseña.' })
   loginEmail(@Body() dto: LoginEmailDto, @Req() request: Request) {
     return this.auth.loginEmail(dto, request);
+  }
+
+  @Public()
+  @Post('email/verification/request')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Solicitar o reenviar un enlace de verificación del correo.' })
+  requestEmailVerification(@Body() dto: EmailAddressDto) {
+    return this.auth.requestEmailVerification(dto);
+  }
+
+  @Public()
+  @Post('email/verification/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirmar un enlace de verificación de un solo uso.' })
+  verifyEmail(@Body() dto: EmailActionTokenDto) {
+    return this.auth.verifyEmail(dto);
+  }
+
+  @Public()
+  @Post('email/password-reset/request')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Solicitar recuperación de contraseña por correo.' })
+  requestPasswordReset(@Body() dto: EmailAddressDto) {
+    return this.auth.requestPasswordReset(dto);
+  }
+
+  @Public()
+  @Post('email/password-reset/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Restablecer contraseña con token de un solo uso.' })
+  confirmPasswordReset(@Body() dto: PasswordResetConfirmDto) {
+    return this.auth.confirmPasswordReset(dto);
+  }
+
+  @Post('email/password/change')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cambiar contraseña desde una sesión autenticada.' })
+  changeEmailPassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangeEmailPasswordDto) {
+    return this.auth.changeEmailPassword(user.id, dto);
   }
 
   @Public()

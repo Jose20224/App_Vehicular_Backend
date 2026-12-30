@@ -26,6 +26,13 @@ enum UserStatus {
   @@map("user_status")
 }
 
+enum AuthEmailTokenPurpose {
+  email_verification
+  password_reset
+
+  @@map("auth_email_token_purpose")
+}
+
 enum WorkshopStatus {
   draft
   pending_verification
@@ -139,6 +146,7 @@ model User {
   status                UserStatus   @default(active)
   phoneVerifiedAt       DateTime?    @map("phone_verified_at") @db.Timestamptz(6)
   emailVerifiedAt       DateTime?    @map("email_verified_at") @db.Timestamptz(6)
+  emailVerificationPreviousStatus UserStatus? @map("email_verification_previous_status")
   lastLoginAt           DateTime?    @map("last_login_at") @db.Timestamptz(6)
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
@@ -148,6 +156,7 @@ model User {
   refreshTokens RefreshToken[]
   deviceTokens  DeviceToken[]
   consentLogs   ConsentLog[]
+  authEmailTokens AuthEmailToken[]
   syncDevices   SyncDevice[]
   vehicles      Vehicle[]
   vehicleDocuments VehicleDocument[]
@@ -180,6 +189,7 @@ model User {
   issuedAdInvoices AdInvoice[]
   adPaymentAuditLogs AdPaymentAuditLog[]
   adminAuditLogs AdminAuditLog[]
+  storageCleanupTasks StorageCleanupTask[]
   businessClaims BusinessClaim[] @relation("BusinessClaimant")
   reviewedBusinessClaims BusinessClaim[] @relation("BusinessClaimReviewer")
 
@@ -518,6 +528,7 @@ model Vehicle {
   photoPendingObjectKey    String?            @map("photo_pending_object_key") @db.VarChar(700)
   photoPendingMimeType     String?            @map("photo_pending_mime_type") @db.VarChar(100)
   photoPendingSizeBytes    BigInt?            @map("photo_pending_size_bytes")
+  photoPendingUrlIssuedAt  DateTime?          @map("photo_pending_url_issued_at") @db.Timestamptz(6)
   photoMimeType            String?            @map("photo_mime_type") @db.VarChar(100)
   photoSizeBytes           BigInt?            @map("photo_size_bytes")
   createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -592,6 +603,7 @@ model VehicleDocument {
   fileStatus         DocumentFileStatus @default(pendiente_subida) @map("file_status")
   fileObjectKey      String?            @map("file_object_key") @db.VarChar(700)
   pendingObjectKey   String?            @map("pending_object_key") @db.VarChar(700)
+  pendingOriginalFileName String?        @map("pending_original_file_name") @db.VarChar(255)
   pendingContentType String?            @map("pending_content_type") @db.VarChar(100)
   pendingSizeBytes   BigInt?            @map("pending_size_bytes")
   pendingUrlIssuedAt DateTime?          @map("pending_url_issued_at") @db.Timestamptz(6)
@@ -1363,4 +1375,44 @@ model AdminAuditLog {
   @@index([actorUserId, createdAt(sort: Desc)], map: "idx_admin_audit_actor_created")
   @@index([resourceType, resourceId, createdAt(sort: Desc)], map: "idx_admin_audit_resource_created")
   @@map("admin_audit_logs")
+}
+
+
+model StorageCleanupTask {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  bucketName    String    @map("bucket_name") @db.VarChar(100)
+  objectKey     String    @map("object_key") @db.VarChar(700)
+  isPrefix      Boolean   @default(false) @map("is_prefix")
+  reason        String    @db.VarChar(40)
+  status        String    @default("pending") @db.VarChar(16)
+  attemptCount  Int       @default(0) @map("attempt_count")
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lockedAt      DateTime? @map("locked_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error") @db.VarChar(80)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([bucketName, objectKey, reason], map: "uq_storage_cleanup_bucket_key_reason")
+  @@index([status, nextAttemptAt, createdAt], map: "idx_storage_cleanup_due")
+  @@index([userId, reason, status], map: "idx_storage_cleanup_owner_reason_status")
+  @@map("storage_cleanup_tasks")
+}
+
+
+model AuthEmailToken {
+  id         String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String                @map("user_id") @db.Uuid
+  purpose    AuthEmailTokenPurpose
+  tokenHash  Bytes                 @unique(map: "ux_auth_email_tokens_token_hash") @map("token_hash") @db.ByteA
+  expiresAt  DateTime              @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?             @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, consumedAt, expiresAt], map: "ix_auth_email_tokens_user_purpose")
+  @@map("auth_email_tokens")
 }

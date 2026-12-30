@@ -12,7 +12,7 @@ export type SyncChannel = typeof SYNC_CHANNELS[number];
 export class SyncStatusQueryDto {
   @IsString() @Matches(UUID) device_id!: string;
   @IsOptional() @IsString() @MaxLength(40) client_version?: string;
-  @IsOptional() @IsString() @IsIn(['android', 'ios']) platform?: string;
+  @IsOptional() @IsString() @IsIn(['android', 'ios', 'web']) platform?: string;
 }
 
 export class SyncBootstrapQueryDto {

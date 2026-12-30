@@ -6,6 +6,7 @@ export type OtpMode = 'mock' | 'twilio';
 export type DatabaseSslMode = 'disable' | 'require' | 'verify-full';
 export type FcmMode = 'mock' | 'firebase';
 export type AssistanceNotificationMode = 'mock' | 'twilio';
+export type EmailMode = 'mock' | 'smtp';
 
 export interface AppEnvironment {
   nodeEnv: NodeEnvironment;
@@ -42,6 +43,17 @@ export interface AppEnvironment {
   otpMaxFailedAttempts: 5;
   otpLockMinutes: number;
   consentPolicyVersion: string;
+  emailMode: EmailMode;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser?: string;
+  smtpAppPassword?: string;
+  publicAppUrl: string;
+  emailVerificationTtlSeconds: number;
+  passwordResetTtlSeconds: number;
+  emailLoginMaxFailedAttempts: number;
+  emailLoginLockMinutes: number;
   twilioAccountSid?: string;
   twilioAuthToken?: string;
   twilioVerifyServiceSid?: string;
@@ -63,6 +75,8 @@ export interface AppEnvironment {
   firebaseProjectId?: string;
   appAndroidMinVersionCode: number;
   appAndroidForceUpdate: boolean;
+  githubReleasesToken?: string;
+  trustProxyHops: number;
 }
 
 const REQUIRED_ENVIRONMENT_VARIABLES = [
@@ -192,6 +206,16 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   if (redisTlsRequired && !redisUrl.startsWith('rediss://')) {
     errors.push('REDIS_TLS_REQUIRED=true exige que REDIS_URL use rediss://.');
   }
+  // Render's internal Key Value endpoint uses redis:// on its private network.
+  // Permit it only for Render's internal red-* host; external Redis still requires TLS.
+  let renderPrivateRedis = false;
+  if (normalizedSource.RENDER?.trim().toLowerCase() === 'true' && redisUrl.startsWith('redis://')) {
+    try {
+      renderPrivateRedis = /^red-[a-z0-9-]+$/i.test(new URL(redisUrl).hostname);
+    } catch {
+      renderPrivateRedis = false;
+    }
+  }
 
   const corsOriginsRaw = required(normalizedSource, 'CORS_ORIGINS', errors);
   const corsOrigins = corsOriginsRaw
@@ -227,6 +251,39 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (!source.TWILIO_ACCOUNT_SID?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_ACCOUNT_SID.');
     if (!source.TWILIO_AUTH_TOKEN?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_AUTH_TOKEN.');
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_VERIFY_SERVICE_SID.');
+  }
+
+  const emailMode = (normalizedSource.EMAIL_MODE?.trim() || (nodeEnv === 'production' ? 'smtp' : 'mock')) as EmailMode;
+  if (!['mock', 'smtp'].includes(emailMode)) errors.push('EMAIL_MODE debe ser mock o smtp.');
+  const smtpHost = normalizedSource.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  if (!/^[a-z0-9.-]+$/i.test(smtpHost) || smtpHost.startsWith('.') || smtpHost.endsWith('.')) {
+    errors.push('SMTP_HOST debe ser un nombre de host válido.');
+  }
+  const smtpPort = normalizedSource.SMTP_PORT?.trim()
+    ? integer(normalizedSource, 'SMTP_PORT', errors, 1, 65535)
+    : 587;
+  const smtpSecureRaw = normalizedSource.SMTP_SECURE?.trim().toLowerCase();
+  if (smtpSecureRaw && !['true', 'false'].includes(smtpSecureRaw)) {
+    errors.push('SMTP_SECURE solo acepta true o false.');
+  }
+  const smtpSecure = smtpSecureRaw ? smtpSecureRaw === 'true' : smtpPort === 465;
+  if (smtpPort === 465 && !smtpSecure) errors.push('SMTP_PORT=465 exige SMTP_SECURE=true.');
+  if (smtpPort === 587 && smtpSecure) errors.push('SMTP_PORT=587 exige SMTP_SECURE=false para usar STARTTLS.');
+  const smtpUser = normalizedSource.SMTP_USER?.trim().toLowerCase() || undefined;
+  const smtpAppPassword = normalizedSource.SMTP_APP_PASSWORD?.replace(/\s+/g, '') || undefined;
+  const publicAppUrl = normalizedSource.PUBLIC_APP_URL?.trim() || 'http://localhost:5173';
+  if (!isUrl(publicAppUrl, ['http:', 'https:'])) errors.push('PUBLIC_APP_URL debe ser una URL HTTP/HTTPS válida.');
+  if (emailMode === 'smtp') {
+    if (!smtpUser || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpUser)) {
+      errors.push('EMAIL_MODE=smtp exige SMTP_USER con una dirección de correo válida.');
+    }
+    if (!smtpAppPassword || smtpAppPassword.length !== 16) {
+      errors.push('EMAIL_MODE=smtp exige SMTP_APP_PASSWORD con la contraseña de aplicación de 16 caracteres.');
+    }
+  }
+  if (nodeEnv === 'production') {
+    if (emailMode !== 'smtp') errors.push('Producción exige EMAIL_MODE=smtp.');
+    if (!publicAppUrl.startsWith('https://')) errors.push('Producción exige PUBLIC_APP_URL HTTPS.');
   }
 
   const jwtAccessSecret = required(normalizedSource, 'JWT_ACCESS_SECRET', errors);
@@ -288,13 +345,19 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (otpMockCode) errors.push('Producción no puede definir OTP_MOCK_CODE.');
     if (storageMode !== 'supabase') errors.push('Producción exige STORAGE_MODE=supabase.');
     if (!supabaseUrl?.startsWith('https://')) errors.push('Producción exige SUPABASE_URL HTTPS.');
-    if (!redisTlsRequired) errors.push('Producción exige REDIS_TLS_REQUIRED=true.');
+    if (!redisTlsRequired && !renderPrivateRedis) errors.push('Producción exige Redis con TLS salvo el endpoint interno privado de Render.');
     if (localDataKeyBase64 || localBlindIndexKeyBase64) {
       errors.push('Producción no puede contener claves locales de cifrado.');
     }
     if (!source.TWILIO_ACCOUNT_SID?.trim()) errors.push('Producción exige TWILIO_ACCOUNT_SID.');
     if (!source.TWILIO_AUTH_TOKEN?.trim()) errors.push('Producción exige TWILIO_AUTH_TOKEN.');
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('Producción exige TWILIO_VERIFY_SERVICE_SID.');
+  }
+
+  const trustProxyHopsRaw = normalizedSource.TRUST_PROXY_HOPS?.trim();
+  const trustProxyHops = trustProxyHopsRaw ? Number(trustProxyHopsRaw) : 0;
+  if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
+    errors.push('TRUST_PROXY_HOPS debe ser un entero entre 0 y 5.');
   }
 
   const appPort = integer(normalizedSource, 'APP_PORT', errors, 1, 65535);
@@ -331,6 +394,14 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   if (nodeEnv === 'production' && assistanceNotificationMode !== 'twilio') errors.push('Producción exige ASSISTANCE_NOTIFICATION_MODE=twilio.');
   if (nodeEnv === 'production' && (!publicApiBaseUrl || !publicApiBaseUrl.startsWith('https://'))) errors.push('Producción exige PUBLIC_API_BASE_URL HTTPS para enlaces seguros de proveedor.');
   const otpLockMinutes = integer(source, 'OTP_LOCK_MINUTES', errors, 1, 60);
+  const emailVerificationTtlSeconds = source.EMAIL_VERIFICATION_TTL_SECONDS?.trim()
+    ? integer(source, 'EMAIL_VERIFICATION_TTL_SECONDS', errors, 300, 604800) : 86400;
+  const passwordResetTtlSeconds = source.PASSWORD_RESET_TTL_SECONDS?.trim()
+    ? integer(source, 'PASSWORD_RESET_TTL_SECONDS', errors, 300, 86400) : 3600;
+  const emailLoginMaxFailedAttempts = source.EMAIL_LOGIN_MAX_FAILED_ATTEMPTS?.trim()
+    ? integer(source, 'EMAIL_LOGIN_MAX_FAILED_ATTEMPTS', errors, 3, 10) : 5;
+  const emailLoginLockMinutes = source.EMAIL_LOGIN_LOCK_MINUTES?.trim()
+    ? integer(source, 'EMAIL_LOGIN_LOCK_MINUTES', errors, 1, 60) : 15;
   const maxVehiclesPerUser = source.MAX_VEHICLES_PER_USER?.trim()
     ? integer(source, 'MAX_VEHICLES_PER_USER', errors, 1, 100)
     : 10;
@@ -359,6 +430,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     errors.push('APP_ANDROID_FORCE_UPDATE solo acepta true o false.');
   }
   const appAndroidForceUpdate = appAndroidForceUpdateRaw === 'true';
+  const githubReleasesToken = source.GITHUB_RELEASES_TOKEN?.trim() || undefined;
 
   // La monetización permanece deshabilitada hasta que se apruebe esa etapa del producto.
   const monetizationEnabledRaw = normalizedSource.MONETIZATION_ENABLED?.trim().toLowerCase();
@@ -406,6 +478,17 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     otpMaxFailedAttempts: otpMaxFailedAttemptsRaw as 5,
     otpLockMinutes,
     consentPolicyVersion,
+    emailMode,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpAppPassword,
+    publicAppUrl,
+    emailVerificationTtlSeconds,
+    passwordResetTtlSeconds,
+    emailLoginMaxFailedAttempts,
+    emailLoginLockMinutes,
     twilioAccountSid: source.TWILIO_ACCOUNT_SID?.trim() || undefined,
     twilioAuthToken: source.TWILIO_AUTH_TOKEN?.trim() || undefined,
     twilioVerifyServiceSid: source.TWILIO_VERIFY_SERVICE_SID?.trim() || undefined,
@@ -423,5 +506,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     firebaseProjectId,
     appAndroidMinVersionCode,
     appAndroidForceUpdate,
+    githubReleasesToken,
+    trustProxyHops,
   };
 }

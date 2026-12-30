@@ -1,5 +1,7 @@
 /* eslint-disable no-console */
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { GenericContainer, Wait } = require('testcontainers');
 const { Client } = require('pg');
@@ -24,6 +26,10 @@ async function main() {
   let container;
   let admin;
   let runtime;
+  let rollbackAdmin;
+  let rollbackDatabaseCreated = false;
+  let rollbackTempDir;
+  let rollbackConfigPath;
   try {
     container = await new GenericContainer('postgis/postgis:16-3.5')
       .withEnvironment({
@@ -61,11 +67,17 @@ async function main() {
         EXISTS (SELECT 1 FROM pg_class WHERE relname='sync_version_seq' AND relkind='S') AS has_sequence,
         EXISTS (SELECT 1 FROM pg_proc WHERE proname='assign_sync_metadata') AS has_trigger_function,
         EXISTS (SELECT 1 FROM pg_extension WHERE extname='postgis') AS has_postgis,
-        EXISTS (SELECT 1 FROM pg_extension WHERE extname='pgcrypto') AS has_pgcrypto
+        EXISTS (SELECT 1 FROM pg_extension WHERE extname='pgcrypto') AS has_pgcrypto,
+        to_regclass('public.storage_cleanup_tasks') IS NOT NULL AS has_storage_cleanup_outbox,
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name='photo_pending_url_issued_at') AS has_photo_upload_timestamp
     `);
     const state = checks.rows[0];
-    if (!state.has_metadata || !state.has_sequence || !state.has_trigger_function || !state.has_postgis || !state.has_pgcrypto) {
-      throw new Error('La migración no creó todos los objetos esperados.');
+    if (
+      !state.has_metadata || !state.has_sequence || !state.has_trigger_function
+      || !state.has_postgis || !state.has_pgcrypto
+      || !state.has_storage_cleanup_outbox || !state.has_photo_upload_timestamp
+    ) {
+      throw new Error('La migración no creó todos los objetos esperados, incluido el outbox de Storage.');
     }
 
     await admin.query(`
@@ -489,16 +501,129 @@ async function main() {
     await runtime.end();
     runtime = undefined;
 
-    const b51RollbackSql = require('node:fs').readFileSync(
+    // La prueba de instalación completa se mantiene en vehicular_test.
+    // Las reversas B0-B5.1 se validan en una BD aislada que solo contiene
+    // esas migraciones; nunca se intenta retirar B5 debajo de B6+.
+    await admin.query('DROP TABLE public._test_sync_ready');
+
+    // La reversa de auth_email_security es independiente de B0-B5.1 y se
+    // comprueba en la BD completa sin desmontar las tablas de identidad.
+    const authEmailRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261230100000_auth_email_security/rollback.sql'), 'utf8',
+    );
+    await admin.query(authEmailRollbackSql);
+    const authEmailAfterRollback = await admin.query(
+      "SELECT to_regclass('public.auth_email_tokens') IS NULL AS tokens",
+    );
+    if (!authEmailAfterRollback.rows[0].tokens) {
+      throw new Error('La reversa de auth_email_security no retiró la tabla de tokens.');
+    }
+
+    await admin.query('CREATE DATABASE vehicular_rollback_test');
+    rollbackDatabaseCreated = true;
+    rollbackAdmin = new Client({
+      host, port, user: 'postgres_admin', password: ADMIN_PASSWORD, database: 'vehicular_rollback_test',
+    });
+    await rollbackAdmin.connect();
+    await rollbackAdmin.query('GRANT CONNECT ON DATABASE vehicular_rollback_test TO app_migrator, app_runtime');
+    await rollbackAdmin.query('GRANT USAGE, CREATE ON SCHEMA public TO app_migrator');
+    await rollbackAdmin.query('GRANT USAGE ON SCHEMA public TO app_runtime');
+    await rollbackAdmin.query('CREATE EXTENSION IF NOT EXISTS postgis');
+    await rollbackAdmin.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await rollbackAdmin.query(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE app_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO app_runtime',
+    );
+
+    rollbackTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vehicular-rollback-'));
+    const rollbackMigrationsDir = path.join(rollbackTempDir, 'migrations');
+    fs.mkdirSync(rollbackMigrationsDir, { recursive: true });
+    fs.copyFileSync(
+      path.join(ROOT, 'prisma/schema.prisma'),
+      path.join(rollbackTempDir, 'schema.prisma'),
+    );
+    fs.copyFileSync(
+      path.join(ROOT, 'prisma/migrations/migration_lock.toml'),
+      path.join(rollbackMigrationsDir, 'migration_lock.toml'),
+    );
+    const rollbackMigrationNames = [
+      '20261103090000_foundation',
+      '20261103110000_auth_users',
+      '20261103130000_vehicles',
+      '20261104100000_documents_policies',
+      '20261104130000_reminders_notifications',
+      '20261104150000_emergency_catalogs',
+      '20261104160000_emergency_verification_hardening',
+      '20261109100000_b5s_offline_sync',
+      '20261230140000_durable_storage_cleanup_and_maintenance',
+    ];
+    for (const migrationName of rollbackMigrationNames) {
+      fs.cpSync(
+        path.join(ROOT, 'prisma/migrations', migrationName),
+        path.join(rollbackMigrationsDir, migrationName),
+        { recursive: true },
+      );
+    }
+
+    const rollbackMigrationUrl =
+      `postgresql://app_migrator:${MIGRATOR_PASSWORD}@${host}:${port}/vehicular_rollback_test?schema=public`;
+    rollbackConfigPath = path.join(ROOT, 'prisma.config.rollback.tmp.ts');
+    fs.writeFileSync(rollbackConfigPath, [
+      "import { defineConfig } from 'prisma/config';",
+      'export default defineConfig({',
+      `  schema: ${JSON.stringify(path.join(rollbackTempDir, 'schema.prisma'))},`,
+      `  migrations: { path: ${JSON.stringify(rollbackMigrationsDir)} },`,
+      '  datasource: { url: process.env.DATABASE_MIGRATION_URL },',
+      '});',
+      '',
+    ].join('\n'));
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy', '--config', rollbackConfigPath], {
+      cwd: ROOT,
+      stdio: 'inherit',
+      env: { ...process.env, NODE_ENV: 'test', DATABASE_MIGRATION_URL: rollbackMigrationUrl },
+    });
+
+    const storageCleanupRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261230140000_durable_storage_cleanup_and_maintenance/rollback.sql'), 'utf8',
+    );
+    await rollbackAdmin.query(storageCleanupRollbackSql);
+    const storageCleanupAfterRollback = await rollbackAdmin.query(`
+      SELECT
+        to_regclass('public.storage_cleanup_tasks') IS NULL AS outbox_removed,
+        NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='vehicles'
+            AND column_name='photo_pending_url_issued_at'
+        ) AS photo_timestamp_removed
+    `);
+    if (!storageCleanupAfterRollback.rows[0].outbox_removed
+      || !storageCleanupAfterRollback.rows[0].photo_timestamp_removed) {
+      throw new Error('La reversa de durable_storage_cleanup_and_maintenance no retiró sus objetos.');
+    }
+
+    const b5sRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261109100000_b5s_offline_sync/rollback.sql'), 'utf8',
+    );
+    await rollbackAdmin.query(b5sRollbackSql);
+    const b5sAfterRollback = await rollbackAdmin.query(`
+      SELECT
+        to_regclass('public.processed_mutations') IS NULL AS mutations,
+        to_regclass('public.sync_bootstraps') IS NULL AS bootstraps,
+        to_regclass('public.sync_channel_states') IS NULL AS channels
+    `);
+    if (Object.values(b5sAfterRollback.rows[0]).some((exists) => exists !== true)) {
+      throw new Error('La reversa B5S no retiró las tablas de sincronización offline.');
+    }
+
+    const b51RollbackSql = fs.readFileSync(
       path.join(ROOT, 'prisma/migrations/20261104160000_emergency_verification_hardening/rollback.sql'), 'utf8',
     );
-    await admin.query(b51RollbackSql);
+    await rollbackAdmin.query(b51RollbackSql);
 
-    const b5RollbackSql = require('node:fs').readFileSync(
+    const b5RollbackSql = fs.readFileSync(
       path.join(ROOT, 'prisma/migrations/20261104150000_emergency_catalogs/rollback.sql'), 'utf8',
     );
-    await admin.query(b5RollbackSql);
-    const b5AfterRollback = await admin.query(`
+    await rollbackAdmin.query(b5RollbackSql);
+    const b5AfterRollback = await rollbackAdmin.query(`
       SELECT to_regclass('public.emergency_contacts') IS NULL AS contacts,
         to_regclass('public.emergency_numbers') IS NULL AS numbers,
         to_regclass('public.departments') IS NULL AS departments,
@@ -506,25 +631,29 @@ async function main() {
         to_regclass('public.service_types') IS NULL AS services,
         to_regclass('public.specialties') IS NULL AS specialties
     `);
-    if (Object.values(b5AfterRollback.rows[0]).some((exists) => exists !== true)) throw new Error('La reversa B5 no retiró las tablas de catálogos y emergencias.');
+    if (Object.values(b5AfterRollback.rows[0]).some((exists) => exists !== true)) {
+      throw new Error('La reversa B5 no retiró las tablas de catálogos y emergencias.');
+    }
 
-    const b4RollbackSql = require('node:fs').readFileSync(
+    const b4RollbackSql = fs.readFileSync(
       path.join(ROOT, 'prisma/migrations/20261104130000_reminders_notifications/rollback.sql'), 'utf8',
     );
-    await admin.query(b4RollbackSql);
-    const b4AfterRollback = await admin.query(`
+    await rollbackAdmin.query(b4RollbackSql);
+    const b4AfterRollback = await rollbackAdmin.query(`
       SELECT to_regclass('public.reminders') IS NULL AS reminders,
         to_regclass('public.notification_preferences') IS NULL AS preferences,
         to_regclass('public.notification_logs') IS NULL AS logs,
         NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='device_tokens' AND column_name='token_aad_version') AS aad_column_removed
     `);
-    if (Object.values(b4AfterRollback.rows[0]).some((exists) => exists !== true)) throw new Error('La reversa B4 no retiró las tablas y columnas nuevas.');
+    if (Object.values(b4AfterRollback.rows[0]).some((exists) => exists !== true)) {
+      throw new Error('La reversa B4 no retiró las tablas y columnas nuevas.');
+    }
 
-    const b3RollbackSql = require('node:fs').readFileSync(
+    const b3RollbackSql = fs.readFileSync(
       path.join(ROOT, 'prisma/migrations/20261104100000_documents_policies/rollback.sql'), 'utf8',
     );
-    await admin.query(b3RollbackSql);
-    const b3AfterRollback = await admin.query(`
+    await rollbackAdmin.query(b3RollbackSql);
+    const b3AfterRollback = await rollbackAdmin.query(`
       SELECT to_regclass('public.insurers') IS NULL AS insurers,
         to_regclass('public.vehicle_documents') IS NULL AS vehicle_documents,
         to_regclass('public.insurance_policies') IS NULL AS insurance_policies,
@@ -534,14 +663,12 @@ async function main() {
       throw new Error('La reversa B3 no retiró las tablas de documentos y pólizas.');
     }
 
-    const b2RollbackSql = require('node:fs').readFileSync(
-      path.join(ROOT, 'prisma/migrations/20261103130000_vehicles/rollback.sql'),
-      'utf8',
+    const b2RollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261103130000_vehicles/rollback.sql'), 'utf8',
     );
-    await admin.query(b2RollbackSql);
-    const b2AfterRollback = await admin.query(`
-      SELECT
-        to_regclass('public.vehicles') IS NULL AS vehicles,
+    await rollbackAdmin.query(b2RollbackSql);
+    const b2AfterRollback = await rollbackAdmin.query(`
+      SELECT to_regclass('public.vehicles') IS NULL AS vehicles,
         to_regclass('public.vehicle_brands') IS NULL AS vehicle_brands,
         to_regclass('public.vehicle_models') IS NULL AS vehicle_models,
         to_regclass('public.catalog_versions') IS NULL AS catalog_versions
@@ -550,15 +677,12 @@ async function main() {
       throw new Error('La reversa B2 no retiró las tablas de vehículos y catálogos.');
     }
 
-    await admin.query('DROP TABLE public._test_sync_ready');
-    const b1RollbackSql = require('node:fs').readFileSync(
-      path.join(ROOT, 'prisma/migrations/20261103110000_auth_users/rollback.sql'),
-      'utf8',
+    const b1RollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261103110000_auth_users/rollback.sql'), 'utf8',
     );
-    await admin.query(b1RollbackSql);
-    const b1AfterRollback = await admin.query(`
-      SELECT
-        to_regclass('public.users') IS NULL AS users,
+    await rollbackAdmin.query(b1RollbackSql);
+    const b1AfterRollback = await rollbackAdmin.query(`
+      SELECT to_regclass('public.users') IS NULL AS users,
         to_regclass('public.refresh_tokens') IS NULL AS refresh_tokens,
         to_regclass('public.device_tokens') IS NULL AS device_tokens,
         to_regclass('public.consent_logs') IS NULL AS consent_logs,
@@ -568,12 +692,11 @@ async function main() {
       throw new Error('La reversa B1 no retiró todas las tablas de identidad.');
     }
 
-    const rollbackSql = require('node:fs').readFileSync(
-      path.join(ROOT, 'prisma/migrations/20261103090000_foundation/rollback.sql'),
-      'utf8',
+    const foundationRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261103090000_foundation/rollback.sql'), 'utf8',
     );
-    await admin.query(rollbackSql);
-    const afterRollback = await admin.query(`
+    await rollbackAdmin.query(foundationRollbackSql);
+    const afterRollback = await rollbackAdmin.query(`
       SELECT
         EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='foundation_metadata') AS has_metadata,
         EXISTS (SELECT 1 FROM pg_class WHERE relname='sync_version_seq' AND relkind='S') AS has_sequence,
@@ -583,12 +706,19 @@ async function main() {
       throw new Error('La reversa no eliminó los objetos propios de la migración.');
     }
 
-    console.log('Migraciones B0/B1/B2/B3/B4/B5/B5.1 y reversas verificadas; sync_version, catálogos, documentos, pólizas, recordatorios, notificaciones, contactos y emergencia comprobados.');
+    console.log('Instalación completa y reversas B0-B5.1 verificadas en BD aislada; auth_email_security también fue revertida de forma independiente.');
+    console.log('Migraciones B0/B1/B2/B3/B4/B5/B5.1 y durable_storage_cleanup_and_maintenance, junto con sus reversas, verificadas.');
   } catch (error) {
     console.error('Falló la prueba de migraciones reversibles.', error);
     process.exitCode = 1;
   } finally {
     if (runtime) await runtime.end().catch(() => undefined);
+    if (rollbackAdmin) await rollbackAdmin.end().catch(() => undefined);
+    if (admin && rollbackDatabaseCreated) {
+      await admin.query('DROP DATABASE IF EXISTS vehicular_rollback_test WITH (FORCE)').catch(() => undefined);
+    }
+    if (rollbackTempDir) fs.rmSync(rollbackTempDir, { recursive: true, force: true });
+    if (rollbackConfigPath) fs.rmSync(rollbackConfigPath, { force: true });
     if (admin) await admin.end().catch(() => undefined);
     if (container) await container.stop().catch(() => undefined);
   }

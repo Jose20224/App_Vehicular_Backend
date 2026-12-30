@@ -274,8 +274,10 @@ Los detalles de campos, errores e idempotencia están en [`docs/vehicles-contrac
 | GET | `/api/v1/vehicles/:vehicle_id/documents` | Bearer + propietario | Listar documentos activos del vehículo. |
 | POST | `/api/v1/vehicles/:vehicle_id/documents` | Bearer + propietario | Registrar documento con `file_status=pendiente_subida`. |
 | GET | `/api/v1/documents/:id` | Bearer + propietario | Consultar documento propio. |
-| POST | `/api/v1/documents/:id/upload-url` | Bearer + propietario | Solicitar PUT firmado para PDF/JPG/PNG/HEIC, máximo 10 MB. |
-| POST | `/api/v1/documents/:id/confirm` | Bearer + propietario | Verificar tamaño/MIME/magic bytes y cambiar a `disponible`. |
+| PATCH | `/api/v1/documents/:id` | Bearer + propietario | Editar título, emisor y vigencias. |
+| DELETE | `/api/v1/documents/:id` | Bearer + propietario | Borrado lógico, cancelar recordatorios y limpieza best-effort de archivos. |
+| POST | `/api/v1/documents/:id/upload-url` | Bearer + propietario | Solicitar PUT firmado; `replace_file=true` inicia un reemplazo seguro. |
+| POST | `/api/v1/documents/:id/confirm` | Bearer + propietario | Verificar archivo nuevo y activarlo. |
 | POST | `/api/v1/documents/:id/download-url` | Bearer + propietario | Crear GET firmado temporal para archivo disponible. |
 | GET | `/api/v1/vehicles/:vehicle_id/policies` | Bearer + propietario | Consultar póliza y su historial de renovaciones. |
 | POST | `/api/v1/vehicles/:vehicle_id/policies` | Bearer + propietario | Crear póliza y archivar la anterior si existe. |
@@ -307,3 +309,15 @@ Endpoints activos: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, 
 Se añadió la migración incremental `20261104160000_emergency_verification_hardening`: cualquier cambio en teléfono, categoría, cobertura o procedencia de un número de emergencia invalida la verificación previa también en SQL directo. El servicio permite revalidar explícitamente en la misma transacción mediante un segundo `UPDATE`.
 
 B6 HTTP performance probe (prepared, not executed): `test/performance/b6-workshop-search.k6.js`.
+
+
+## Autenticación por correo (seguridad)
+
+El alta por correo requiere verificación antes de habilitar la sesión. El contrato y los errores están en [docs/auth-contract.md](../docs/auth-contract.md).
+
+Endpoints:
+- `POST /api/v1/auth/email/verification/request` y `POST /api/v1/auth/email/verification/confirm`.
+- `POST /api/v1/auth/email/password-reset/request` y `POST /api/v1/auth/email/password-reset/confirm`.
+- `POST /api/v1/auth/email/password/change` (requiere Bearer).
+
+En Render configura `EMAIL_MODE=smtp`, `SMTP_USER` con una cuenta Gmail y `SMTP_APP_PASSWORD` con una contraseña de aplicación de Google (no la contraseña normal), además de `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false` y `PUBLIC_APP_URL` HTTPS. La cuenta necesita verificación en dos pasos y permitir generar contraseñas de aplicación. Nodemailer exige STARTTLS en el puerto 587. Desarrollo utiliza `EMAIL_MODE=mock` y devuelve enlaces de depuración únicamente fuera de producción. No necesitas dominio propio.

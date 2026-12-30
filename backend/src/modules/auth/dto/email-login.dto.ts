@@ -13,14 +13,46 @@ class ConsentAcceptanceDto {
   accepted!: boolean;
 }
 
+export class EmailAddressDto {
+  @ApiProperty({ example: 'usuario@ejemplo.com' })
+  @IsEmail({}, { message: 'email debe ser una dirección de correo válida.' })
+  email!: string;
+}
+
+export class EmailActionTokenDto {
+  @ApiProperty({ description: 'Token de un solo uso recibido por correo.' })
+  @IsString()
+  @Length(32, 128)
+  token!: string;
+}
+
+export class PasswordResetConfirmDto extends EmailActionTokenDto {
+  @ApiProperty({ example: 'UnaFraseDeAccesoLarga2026!' })
+  @IsString()
+  @Length(12, 128, { message: 'La nueva contraseña debe tener entre 12 y 128 caracteres.' })
+  new_password!: string;
+}
+
+export class ChangeEmailPasswordDto {
+  @ApiProperty()
+  @IsString()
+  @Length(1, 128)
+  current_password!: string;
+
+  @ApiProperty({ example: 'UnaFraseDeAccesoLarga2026!' })
+  @IsString()
+  @Length(12, 128, { message: 'La nueva contraseña debe tener entre 12 y 128 caracteres.' })
+  new_password!: string;
+}
+
 export class RegisterEmailDto {
   @ApiProperty({ example: 'usuario@ejemplo.com' })
   @IsEmail({}, { message: 'email debe ser una dirección de correo válida.' })
   email!: string;
 
-  @ApiProperty({ example: 'MiClaveSegura123!' })
+  @ApiProperty({ example: 'UnaFraseDeAccesoLarga2026!' })
   @IsString()
-  @Length(6, 100, { message: 'La contraseña debe tener entre 6 y 100 caracteres.' })
+  @Length(12, 128, { message: 'La contraseña debe tener entre 12 y 128 caracteres.' })
   password!: string;
 
   @ApiProperty({ example: 'José Miguel' })
@@ -35,9 +67,9 @@ export class RegisterEmailDto {
   })
   device_id!: string;
 
-  @ApiProperty({ enum: ['android', 'ios'], example: 'android' })
-  @IsIn(['android', 'ios'], { message: 'platform debe ser android o ios.' })
-  platform!: 'android' | 'ios';
+  @ApiProperty({ enum: ['android', 'ios', 'web'], example: 'android' })
+  @IsIn(['android', 'ios', 'web'], { message: 'platform debe ser android, ios o web.' })
+  platform!: 'android' | 'ios' | 'web';
 
   @ApiPropertyOptional({ example: '1.0.0' })
   @IsOptional()
@@ -57,9 +89,9 @@ export class LoginEmailDto {
   @IsEmail({}, { message: 'email debe ser una dirección de correo válida.' })
   email!: string;
 
-  @ApiProperty({ example: 'MiClaveSegura123!' })
+  @ApiProperty()
   @IsString()
-  @Length(6, 100)
+  @Length(1, 128)
   password!: string;
 
   @ApiProperty({ example: '018bcfe5-6800-7abc-8def-0123456789ab' })
@@ -69,13 +101,19 @@ export class LoginEmailDto {
   })
   device_id!: string;
 
-  @ApiProperty({ enum: ['android', 'ios'], example: 'android' })
-  @IsIn(['android', 'ios'], { message: 'platform debe ser android o ios.' })
-  platform!: 'android' | 'ios';
+  @ApiProperty({ enum: ['android', 'ios', 'web'], example: 'android' })
+  @IsIn(['android', 'ios', 'web'], { message: 'platform debe ser android, ios o web.' })
+  platform!: 'android' | 'ios' | 'web';
 
   @ApiPropertyOptional({ example: '1.0.0' })
   @IsOptional()
   @IsString()
   @Length(1, 40)
   app_version?: string;
+
+  @ApiPropertyOptional({ type: ConsentAcceptanceDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConsentAcceptanceDto)
+  consent?: ConsentAcceptanceDto;
 }

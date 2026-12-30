@@ -39,7 +39,7 @@ interface AndroidReleaseManifest {
 
 const GITHUB_REPOSITORY = 'Jose20224/App_Vehicular_Backend';
 const GITHUB_RELEASES_API_URL =
-  `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=20`;
+  `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100`;
 const RELEASE_CACHE_TTL_MS = 5 * 60 * 1000;
 const GITHUB_REQUEST_TIMEOUT_MS = 8_000;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -89,12 +89,15 @@ function isExpectedReleaseAssetUrl(
 
 @Injectable()
 export class AppReleaseService {
-  private manifestCache: {
-    manifest: AndroidReleaseManifest | null;
-    expiresAt: number;
-  } | null = null;
+  private readonly manifestCache = new Map<
+    string,
+    { manifest: AndroidReleaseManifest | null; expiresAt: number }
+  >();
 
-  private manifestRequest: Promise<AndroidReleaseManifest | null> | null = null;
+  private readonly manifestRequests = new Map<
+    string,
+    Promise<AndroidReleaseManifest | null>
+  >();
 
   constructor(private readonly config: AppConfigService) {}
 
@@ -107,7 +110,7 @@ export class AppReleaseService {
       return this.emptyResponse(platform, channel, 1);
     }
 
-    const manifest = await this.getLatestManifest();
+    const manifest = await this.getLatestManifest(channel);
     if (!manifest || manifest.channel !== channel) {
       return this.emptyResponse(platform, channel, minVersionCode);
     }
@@ -166,27 +169,30 @@ export class AppReleaseService {
     };
   }
 
-  private async getLatestManifest(): Promise<AndroidReleaseManifest | null> {
-    if (this.manifestCache && Date.now() < this.manifestCache.expiresAt) {
-      return this.manifestCache.manifest;
+  private async getLatestManifest(channel: string): Promise<AndroidReleaseManifest | null> {
+    const cached = this.manifestCache.get(channel);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.manifest;
     }
 
-    if (this.manifestRequest) {
-      return this.manifestRequest;
+    const inFlight = this.manifestRequests.get(channel);
+    if (inFlight) {
+      return inFlight;
     }
 
-    this.manifestRequest = this.loadLatestManifest()
+    const request = this.loadLatestManifest(channel)
       .then((manifest) => {
-        this.manifestCache = {
+        this.manifestCache.set(channel, {
           manifest,
           expiresAt: Date.now() + RELEASE_CACHE_TTL_MS,
-        };
+        });
         return manifest;
       })
       .catch((error: unknown) => {
-        // Keep serving the last known valid release if GitHub is temporarily unavailable.
-        if (this.manifestCache) {
-          return this.manifestCache.manifest;
+        // Keep the last valid manifest for this channel if GitHub is temporarily unavailable.
+        const lastKnown = this.manifestCache.get(channel);
+        if (lastKnown) {
+          return lastKnown.manifest;
         }
         if (error instanceof BadGatewayException) {
           throw error;
@@ -196,19 +202,28 @@ export class AppReleaseService {
         );
       })
       .finally(() => {
-        this.manifestRequest = null;
+        this.manifestRequests.delete(channel);
       });
 
-    return this.manifestRequest;
+    this.manifestRequests.set(channel, request);
+    return request;
   }
 
-  private async loadLatestManifest(): Promise<AndroidReleaseManifest | null> {
+  private async loadLatestManifest(
+    requestedChannel: string,
+  ): Promise<AndroidReleaseManifest | null> {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Registro-SA-App-Updater',
+    };
+    const githubToken = this.config.value.githubReleasesToken?.trim();
+    if (githubToken) {
+      headers.Authorization = `Bearer ${githubToken}`;
+    }
+
     const releasesResponse = await fetch(GITHUB_RELEASES_API_URL, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Registro-SA-App-Updater',
-      },
+      headers,
       signal: AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS),
     });
 
@@ -221,119 +236,131 @@ export class AppReleaseService {
       throw new BadGatewayException('GitHub devolvió una lista de Releases no válida.');
     }
 
-    // GitHub returns releases newest first. Drafts are never eligible for distribution.
-    const latestPublished = releasesPayload.find(
+    // Stable releases must not be GitHub prereleases. Other app channels use prereleases.
+    const expectedPrerelease = requestedChannel !== 'stable';
+    const candidates = releasesPayload.filter(
       (release): release is Record<string, unknown> =>
         isRecord(release) &&
         release.draft === false &&
+        release.prerelease === expectedPrerelease &&
         typeof release.tag_name === 'string' &&
         typeof release.published_at === 'string',
     );
 
-    if (!latestPublished) {
-      return null;
-    }
+    // GitHub returns Releases newest first. Search until a release has a manifest
+    // explicitly declaring the requested channel; unrelated Releases are ignored.
+    for (const candidate of candidates) {
+      const tagName = candidate.tag_name as string;
+      const assets = candidate.assets;
+      if (!Array.isArray(assets)) {
+        continue;
+      }
 
-    const tagName = latestPublished.tag_name as string;
-    const assets = latestPublished.assets;
-    if (!Array.isArray(assets)) {
-      throw new BadGatewayException('El Release publicado no contiene una lista de archivos válida.');
-    }
-
-    const manifestAsset = assets.find(
-      (asset): asset is Record<string, unknown> =>
-        isRecord(asset) && asset.name === 'latest-android.json',
-    );
-    if (
-      !manifestAsset ||
-      typeof manifestAsset.browser_download_url !== 'string' ||
-      !isExpectedReleaseAssetUrl(
-        manifestAsset.browser_download_url,
-        tagName,
-        'latest-android.json',
-      )
-    ) {
-      throw new BadGatewayException(
-        'El último Release publicado no contiene un manifiesto Android válido.',
+      const manifestAsset = assets.find(
+        (asset): asset is Record<string, unknown> =>
+          isRecord(asset) && asset.name === 'latest-android.json',
       );
-    }
+      if (
+        !manifestAsset ||
+        typeof manifestAsset.browser_download_url !== 'string' ||
+        !isExpectedReleaseAssetUrl(
+          manifestAsset.browser_download_url,
+          tagName,
+          'latest-android.json',
+        )
+      ) {
+        continue;
+      }
 
-    const manifestResponse = await fetch(manifestAsset.browser_download_url as string, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'Registro-SA-App-Updater',
-      },
-      signal: AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS),
-    });
+      const manifestResponse = await fetch(manifestAsset.browser_download_url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Registro-SA-App-Updater',
+        },
+        signal: AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS),
+      });
 
-    if (!manifestResponse.ok) {
-      throw new Error(
-        `No se pudo descargar el manifiesto de GitHub (HTTP ${manifestResponse.status}).`,
+      // A stale/deleted asset on an unrelated Release must not hide an older
+      // valid Release for this channel. Other transport/server errors remain visible.
+      if (manifestResponse.status === 404) {
+        continue;
+      }
+      if (!manifestResponse.ok) {
+        throw new Error(
+          `No se pudo descargar el manifiesto de GitHub (HTTP ${manifestResponse.status}).`,
+        );
+      }
+
+      const manifestPayload: unknown = await manifestResponse.json();
+      if (!isRecord(manifestPayload)) {
+        throw new BadGatewayException('El manifiesto del Release no contiene un objeto válido.');
+      }
+
+      // A release from another app channel is not a candidate for this request.
+      if (manifestPayload.channel !== requestedChannel) {
+        continue;
+      }
+
+      const version = manifestPayload.version;
+      const versionCode = manifestPayload.version_code;
+      const channel = manifestPayload.channel;
+      const apkUrl = manifestPayload.apk_url;
+      const apkSha256 =
+        typeof manifestPayload.apk_sha256 === 'string'
+          ? manifestPayload.apk_sha256.toLowerCase()
+          : '';
+      const releaseNotes =
+        typeof manifestPayload.release_notes === 'string'
+          ? manifestPayload.release_notes.trim().slice(0, 1000)
+          : null;
+
+      if (
+        manifestPayload.platform !== 'android' ||
+        manifestPayload.signed !== true ||
+        typeof version !== 'string' ||
+        !SEMVER_PATTERN.test(version) ||
+        tagName !== `v${version}` ||
+        typeof versionCode !== 'number' ||
+        !Number.isSafeInteger(versionCode) ||
+        versionCode < 1 ||
+        typeof channel !== 'string' ||
+        !/^[a-z][a-z0-9-]{0,19}$/.test(channel) ||
+        typeof apkUrl !== 'string' ||
+        !SHA256_PATTERN.test(apkSha256)
+      ) {
+        throw new BadGatewayException(
+          'El manifiesto del Release contiene datos de versión, canal, descarga o SHA-256 no válidos.',
+        );
+      }
+
+      const apkName = `Registro-${version}.apk`;
+      const apkAsset = assets.find(
+        (asset): asset is Record<string, unknown> =>
+          isRecord(asset) && asset.name === apkName,
       );
+      if (
+        !apkAsset ||
+        typeof apkAsset.browser_download_url !== 'string' ||
+        !isExpectedReleaseAssetUrl(apkAsset.browser_download_url, tagName, apkName) ||
+        apkUrl !== apkAsset.browser_download_url
+      ) {
+        throw new BadGatewayException(
+          'El APK indicado por el manifiesto no coincide con los archivos del Release.',
+        );
+      }
+
+      return {
+        platform: 'android',
+        channel,
+        version,
+        version_code: versionCode,
+        signed: true,
+        apk_url: apkAsset.browser_download_url,
+        apk_sha256: apkSha256,
+        release_notes: releaseNotes || null,
+      };
     }
 
-    const manifestPayload: unknown = await manifestResponse.json();
-    if (!isRecord(manifestPayload)) {
-      throw new BadGatewayException('El manifiesto del Release no contiene un objeto válido.');
-    }
-
-    const version = manifestPayload.version;
-    const versionCode = manifestPayload.version_code;
-    const channel = manifestPayload.channel;
-    const apkUrl = manifestPayload.apk_url;
-    const apkSha256 =
-      typeof manifestPayload.apk_sha256 === 'string'
-        ? manifestPayload.apk_sha256.toLowerCase()
-        : '';
-    const releaseNotes =
-      typeof manifestPayload.release_notes === 'string'
-        ? manifestPayload.release_notes.trim().slice(0, 1000)
-        : null;
-
-    if (
-      manifestPayload.platform !== 'android' ||
-      manifestPayload.signed !== true ||
-      typeof version !== 'string' ||
-      !SEMVER_PATTERN.test(version) ||
-      tagName !== `v${version}` ||
-      typeof versionCode !== 'number' ||
-      !Number.isSafeInteger(versionCode) ||
-      versionCode < 1 ||
-      typeof channel !== 'string' ||
-      !/^[a-z][a-z0-9-]{0,19}$/.test(channel) ||
-      typeof apkUrl !== 'string' ||
-      !SHA256_PATTERN.test(apkSha256)
-    ) {
-      throw new BadGatewayException(
-        'El manifiesto del Release contiene datos de versión, canal, descarga o SHA-256 no válidos.',
-      );
-    }
-
-    const apkName = `Registro-${version}.apk`;
-    const apkAsset = assets.find(
-      (asset): asset is Record<string, unknown> =>
-        isRecord(asset) && asset.name === apkName,
-    );
-    if (
-      !apkAsset ||
-      typeof apkAsset.browser_download_url !== 'string' ||
-      !isExpectedReleaseAssetUrl(apkAsset.browser_download_url, tagName, apkName) ||
-      apkUrl !== apkAsset.browser_download_url
-    ) {
-      throw new BadGatewayException(
-        'El APK indicado por el manifiesto no coincide con los archivos del Release.',
-      );
-    }
-
-    return {
-      platform: 'android',
-      channel,
-      version,
-      version_code: versionCode,
-      signed: true,
-      apk_url: apkAsset.browser_download_url,
-      apk_sha256: apkSha256,
-      release_notes: releaseNotes || null,
-    };
+    return null;
   }
 }

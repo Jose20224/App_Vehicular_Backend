@@ -3,6 +3,7 @@ import { Navigate, NavLink, Outlet, Route, Routes, Link } from 'react-router-dom
 import { useSession } from './session';
 import { Icon, Loading, useOnline } from './ui';
 import { Welcome, Login } from './pages/Auth';
+import { VerifyEmail, RequestPasswordReset, ResetPassword } from './pages/EmailActions';
 import { Dashboard, VehicleDetail, VehicleForm } from './pages/Vehicles';
 import { DocumentDetail, DocumentForm, PolicyForm, PolicyDetail } from './pages/Documents';
 import { Capacitor } from '@capacitor/core';
@@ -81,6 +82,9 @@ export function App() {
       <Routes>
         <Route path="/bienvenida" element={<Welcome />} />
         <Route path="/ingresar" element={<Login />} />
+        <Route path="/verificar-correo" element={<VerifyEmail />} />
+        <Route path="/recuperar-contrasena" element={<RequestPasswordReset />} />
+        <Route path="/restablecer-contrasena" element={<ResetPassword />} />
         <Route element={<Protected />}>
           <Route element={<Layout />}>
             <Route path="/inicio" element={<Dashboard />} />

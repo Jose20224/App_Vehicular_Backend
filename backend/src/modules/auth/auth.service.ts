@@ -10,6 +10,7 @@ import {
 import { TooManyRequestsException } from '../../common/exceptions/too-many-requests.exception';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import nodemailer from 'nodemailer';
 import { Prisma } from '../../generated/prisma/client';
 import { AppConfigService } from '../../config/config.module';
 import { PrismaService } from '../../database/prisma.service';
@@ -23,12 +24,37 @@ import type { Request } from 'express';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
 import type { RequestOtpDto } from './dto/request-otp.dto';
 import type { RefreshTokenDto } from './dto/refresh-token.dto';
-import type { RegisterEmailDto, LoginEmailDto } from './dto/email-login.dto';
+import type {
+  ChangeEmailPasswordDto,
+  EmailActionTokenDto,
+  EmailAddressDto,
+  LoginEmailDto,
+  PasswordResetConfirmDto,
+  RegisterEmailDto,
+} from './dto/email-login.dto';
 
 const OTP_REQUEST_COUNTER_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return current
+`;
+
+const EMAIL_LOGIN_FAILURE_SCRIPT = `
+local lockTtl = redis.call('TTL', KEYS[2])
+if lockTtl >= 0 or redis.call('EXISTS', KEYS[2]) == 1 then
+  return {0, math.max(lockTtl, 1)}
+end
+
+local attempts = redis.call('INCR', KEYS[1])
+if attempts == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('SET', KEYS[2], '1', 'EX', ARGV[1])
+  redis.call('DEL', KEYS[1])
+  return {-1, tonumber(ARGV[1])}
+end
+
+return {attempts, math.max(tonumber(ARGV[2]) - attempts, 0)}
 `;
 
 interface OtpMetadata {
@@ -530,9 +556,131 @@ export class AuthService {
 
   private verifyPassword(password: string, stored: string): boolean {
     const [salt, storedHash] = stored.split(':');
-    if (!salt || !storedHash) return false;
+    if (!salt || !/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(storedHash ?? '')) {
+      return false;
+    }
     const hash = scryptSync(password, salt, 64).toString('hex');
     return timingSafeEqual(Buffer.from(storedHash, 'hex'), Buffer.from(hash, 'hex'));
+  }
+
+
+  private async createEmailActionToken(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    purpose: 'email_verification' | 'password_reset',
+    now: Date,
+  ): Promise<string> {
+    const rawToken = randomBytes(32).toString('base64url');
+    const ttl = purpose === 'email_verification'
+      ? (this.config.value.emailVerificationTtlSeconds ?? 86400)
+      : (this.config.value.passwordResetTtlSeconds ?? 3600);
+    await tx.authEmailToken.updateMany({
+      where: { userId, purpose, consumedAt: null },
+      data: { consumedAt: now },
+    });
+    await tx.authEmailToken.create({
+      data: {
+        id: generateUuidV7(),
+        userId,
+        purpose,
+        tokenHash: createHash('sha256').update(rawToken).digest(),
+        expiresAt: new Date(now.getTime() + ttl * 1000),
+      },
+    });
+    return rawToken;
+  }
+
+  private emailActionLink(path: string, token: string): string {
+    const url = new URL(this.config.value.publicAppUrl ?? 'http://localhost:5173');
+    const route = path.startsWith('/') ? path : `/${path}`;
+    // La app web usa HashRouter; el destino debe vivir dentro del fragmento
+    // para que el hosting estático no intente resolver una ruta del servidor.
+    url.hash = `#${route}?token=${encodeURIComponent(token)}`;
+    return url.toString();
+  }
+
+  private escapeHtml(value: string): string {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  private async sendAuthEmail(
+    to: string,
+    subject: string,
+    title: string,
+    description: string,
+    buttonLabel: string,
+    link: string,
+  ): Promise<string | undefined> {
+    if ((this.config.value.emailMode ?? 'mock') === 'mock') {
+      return this.config.value.nodeEnv === 'production' ? undefined : link;
+    }
+
+    const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpAppPassword } = this.config.value;
+    if (!smtpUser || !smtpAppPassword) throw new ServiceUnavailableException({
+      code: 'EMAIL_DELIVERY_NOT_CONFIGURED',
+      message: 'El servicio de correo no está configurado. Inténtalo nuevamente más tarde.',
+      details: {},
+    });
+
+    const safeTitle = this.escapeHtml(title);
+    const safeDescription = this.escapeHtml(description);
+    const safeLabel = this.escapeHtml(buttonLabel);
+    const safeLink = this.escapeHtml(link);
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      // En el puerto 587 exige STARTTLS antes de autenticar.
+      requireTLS: !smtpSecure,
+      auth: { user: smtpUser, pass: smtpAppPassword },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
+      logger: false,
+      debug: false,
+    });
+
+    try {
+      await transporter.sendMail({
+        from: { name: 'Registro Vehicular', address: smtpUser },
+        to,
+        subject,
+        text: `${title}\n\n${description}\n\n${buttonLabel}: ${link}\n\nSi no solicitaste esta operación, ignora este mensaje.`,
+        html: `<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;color:#182230;line-height:1.5"><h1>${safeTitle}</h1><p>${safeDescription}</p><p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;background:#e87524;color:#fff;text-decoration:none;border-radius:8px">${safeLabel}</a></p><p>Si no solicitaste esta operación, puedes ignorar este mensaje.</p></body></html>`,
+      });
+      return undefined;
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code ?? 'SMTP_ERROR')
+        : 'SMTP_ERROR';
+      this.logger.error(`No fue posible enviar el correo por SMTP (código ${code}).`);
+      throw new ServiceUnavailableException({
+        code: 'EMAIL_DELIVERY_UNAVAILABLE',
+        message: 'No fue posible enviar el correo. Verifica la configuración o inténtalo nuevamente más tarde.',
+        details: {},
+      });
+    } finally {
+      transporter.close();
+    }
+  }
+
+  private invalidEmailActionToken(): UnauthorizedException {
+    return new UnauthorizedException({
+      code: 'EMAIL_ACTION_TOKEN_INVALID',
+      message: 'El enlace no es válido, ya fue utilizado o venció. Solicita uno nuevo.',
+      details: {},
+    });
+  }
+
+  private async invalidateRefreshSessions(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<void> {
+    // Expirar es preferible a marcar revoked: la app recibe AUTH_REQUIRED y no
+    // confunde un cambio de contraseña legítimo con reutilización y purga local.
+    await tx.refreshToken.updateMany({
+      where: { userId, expiresAt: { gt: now } },
+      data: { expiresAt: now },
+    });
   }
 
   async registerEmail(dto: RegisterEmailDto, request: Request): Promise<Record<string, unknown>> {
@@ -546,210 +694,465 @@ export class AuthService {
       message: 'La política de privacidad cambió. Actualiza la aplicación y revisa la versión vigente antes de continuar.',
       details: { required_policy_version: this.config.value.consentPolicyVersion },
     });
+
     const email = dto.email.trim().toLowerCase();
     const emailIndex = await this.crypto.blindIndex(email, 'users.email');
-    const now = new Date();
-
     const existing = await this.prisma.user.findFirst({
       where: { emailHmac: prismaBytes(emailIndex.digest), deletedAt: null },
+      select: { id: true },
     });
-    if (existing) {
-      throw new ConflictException({
-        code: 'EMAIL_ALREADY_REGISTERED',
-        message: 'Este correo electrónico ya está asociado a una cuenta. Inicia sesión.',
-        details: {},
-      });
-    }
+    if (existing) throw new ConflictException({
+      code: 'EMAIL_ALREADY_REGISTERED',
+      message: 'Este correo ya está asociado a una cuenta. Inicia sesión o solicita un nuevo enlace de verificación.',
+      details: {},
+    });
 
     const encryptedEmail = await this.crypto.encrypt(email, 'users.email');
     const passwordHash = this.hashPassword(dto.password);
-
+    const now = new Date();
     const userAgent = String(request.headers['user-agent'] ?? '').slice(0, 512) || null;
     const ipAddress = (request.ip ?? request.socket.remoteAddress ?? null)?.slice(0, 64) ?? null;
     const encryptedIp = ipAddress ? await this.crypto.encrypt(ipAddress, 'consent_logs.ip_address') : null;
     const encryptedUserAgent = userAgent ? await this.crypto.encrypt(userAgent, 'consent_logs.user_agent') : null;
 
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          id: generateUuidV7(),
-          emailCiphertext: prismaBytes(encryptedEmail.ciphertext),
-          emailNonce: prismaBytes(encryptedEmail.nonce),
-          emailTag: prismaBytes(encryptedEmail.tag),
-          emailEncryptedDek: prismaBytes(encryptedEmail.encryptedDek),
-          emailKeyVersion: encryptedEmail.keyVersion,
-          emailHmac: prismaBytes(emailIndex.digest),
-          emailHmacKeyVersion: emailIndex.keyVersion,
-          passwordHash,
-          displayName: dto.display_name.trim(),
-          role: 'user',
-          status: 'active',
-          emailVerifiedAt: now,
-          lastLoginAt: now,
-        },
-      });
-
-      const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
-      if (existingDevice && existingDevice.userId !== user.id) {
-        throw new ConflictException({
-          code: 'DEVICE_ID_IN_USE',
-          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
-          details: {},
-        });
-      }
-      if (existingDevice) {
-        await tx.syncDevice.update({
-          where: { id: dto.device_id },
+    let created: { email: string; displayName: string; verificationToken: string };
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
           data: {
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
-            revokedAt: null,
-            deletedAt: null,
-            updatedAt: now,
+            id: generateUuidV7(),
+            emailCiphertext: prismaBytes(encryptedEmail.ciphertext),
+            emailNonce: prismaBytes(encryptedEmail.nonce),
+            emailTag: prismaBytes(encryptedEmail.tag),
+            emailEncryptedDek: prismaBytes(encryptedEmail.encryptedDek),
+            emailKeyVersion: encryptedEmail.keyVersion,
+            emailHmac: prismaBytes(emailIndex.digest),
+            emailHmacKeyVersion: emailIndex.keyVersion,
+            passwordHash,
+            displayName: dto.display_name.trim(),
+            role: 'user',
+            status: 'pending_verification',
+            emailVerifiedAt: null,
+            lastLoginAt: null,
           },
+          select: { id: true, displayName: true },
         });
-      } else {
-        await tx.syncDevice.create({
+        await tx.consentLog.create({
           data: {
-            id: dto.device_id,
+            id: generateUuidV7(),
             userId: user.id,
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
+            consentType: 'privacy_policy',
+            policyVersion: dto.consent.policy_version,
+            accepted: true,
+            clientCapturedAt: null,
+            receivedAt: now,
+            source: 'mobile',
+            appVersion: dto.app_version,
+            ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
+            ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
+            ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
+            ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
+            ipKeyVersion: encryptedIp?.keyVersion,
+            userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
+            userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
+            userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
+            userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
+            userAgentKeyVersion: encryptedUserAgent?.keyVersion,
           },
         });
-      }
-
-      await tx.consentLog.create({
-        data: {
-          id: generateUuidV7(),
-          userId: user.id,
-          consentType: 'privacy_policy',
-          policyVersion: dto.consent.policy_version,
-          accepted: dto.consent.accepted,
-          clientCapturedAt: null,
-          receivedAt: now,
-          source: 'mobile',
-          appVersion: dto.app_version,
-          ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
-          ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
-          ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
-          ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
-          ipKeyVersion: encryptedIp?.keyVersion,
-          userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
-          userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
-          userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
-          userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
-          userAgentKeyVersion: encryptedUserAgent?.keyVersion,
-        },
+        const verificationToken = await this.createEmailActionToken(tx, user.id, 'email_verification', now);
+        return { email, displayName: user.displayName, verificationToken };
       });
+    } catch (error) {
+      if (this.isUniqueViolation(error)) throw new ConflictException({
+        code: 'EMAIL_ALREADY_REGISTERED',
+        message: 'Este correo ya está asociado a una cuenta. Inicia sesión o solicita un nuevo enlace de verificación.',
+        details: {},
+      });
+      throw error;
+    }
 
-      const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
-      return {
-        tokens,
-        is_new_user: true,
-        user: {
-          id: user.id,
-          email,
-          display_name: user.displayName,
-          role: user.role,
-          created_at: user.createdAt,
+    const link = this.emailActionLink('/verificar-correo', created.verificationToken);
+    const debugLink = await this.sendAuthEmail(
+      created.email,
+      'Verifica tu correo electrónico',
+      `Hola, ${created.displayName}`,
+      'Confirma que esta dirección de correo te pertenece para activar tu cuenta.',
+      'Verificar correo',
+      link,
+    );
+    return {
+      verification_required: true,
+      email: created.email,
+      message: 'Tu cuenta fue creada. Revisa tu correo y confirma la dirección antes de iniciar sesión.',
+      ...(debugLink ? { debug_link: debugLink } : {}),
+    };
+  }
+
+  async requestEmailVerification(dto: EmailAddressDto): Promise<Record<string, unknown>> {
+    const email = dto.email.trim().toLowerCase();
+    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
+    const user = await this.prisma.user.findFirst({
+      where: { emailHmac: prismaBytes(emailIndex.digest), deletedAt: null },
+      select: { id: true, emailVerifiedAt: true, status: true, displayName: true },
+    });
+    let debugLink: string | undefined;
+    if (user && !user.emailVerifiedAt && !['deletion_pending', 'deleted'].includes(user.status)) {
+      const now = new Date();
+      const token = await this.prisma.$transaction(tx =>
+        this.createEmailActionToken(tx, user.id, 'email_verification', now),
+      );
+      debugLink = await this.sendAuthEmail(
+        email,
+        'Verifica tu correo electrónico',
+        `Hola, ${user.displayName}`,
+        'Confirma que esta dirección de correo te pertenece para activar o vincular el acceso por correo.',
+        'Verificar correo',
+        this.emailActionLink('/verificar-correo', token),
+      );
+    }
+    return {
+      message: 'Si existe una cuenta pendiente de verificación para esa dirección, enviaremos un nuevo enlace.',
+      ...(debugLink ? { debug_link: debugLink } : {}),
+    };
+  }
+
+  async verifyEmail(dto: EmailActionTokenDto): Promise<Record<string, unknown>> {
+    const now = new Date();
+    const tokenHash = createHash('sha256').update(dto.token).digest();
+    const user = await this.prisma.$transaction(async tx => {
+      const token = await tx.authEmailToken.findFirst({
+        where: { tokenHash, purpose: 'email_verification', consumedAt: null, expiresAt: { gt: now } },
+        include: { user: true },
+      });
+      if (!token || !token.user || ['deleted', 'deletion_pending'].includes(token.user.status)) {
+        throw this.invalidEmailActionToken();
+      }
+      const consumed = await tx.authEmailToken.updateMany({
+        where: { id: token.id, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) throw this.invalidEmailActionToken();
+      await tx.authEmailToken.updateMany({
+        where: { userId: token.userId, purpose: 'email_verification', consumedAt: null },
+        data: { consumedAt: now },
+      });
+      const restoredStatus = token.user.emailVerificationPreviousStatus ?? 'active';
+      const status = token.user.status === 'pending_verification' ? restoredStatus : token.user.status;
+      return tx.user.update({
+        where: { id: token.userId },
+        data: {
+          emailVerifiedAt: now,
+          status,
+          emailVerificationPreviousStatus: null,
+          updatedAt: now,
         },
-      };
+        select: { status: true },
+      });
+    });
+    return {
+      verified: true,
+      status: user.status,
+      message: user.status === 'suspended'
+        ? 'El correo fue verificado, pero la cuenta continúa suspendida.'
+        : 'Tu correo fue verificado. Ya puedes iniciar sesión.',
+    };
+  }
+
+  async requestPasswordReset(dto: EmailAddressDto): Promise<Record<string, unknown>> {
+    const email = dto.email.trim().toLowerCase();
+    const emailIndex = await this.crypto.blindIndex(email, 'users.email');
+    const user = await this.prisma.user.findFirst({
+      where: {
+        emailHmac: prismaBytes(emailIndex.digest),
+        emailVerifiedAt: { not: null },
+        status: 'active',
+        deletedAt: null,
+      },
+      select: { id: true, displayName: true },
+    });
+    let debugLink: string | undefined;
+    if (user) {
+      const now = new Date();
+      const token = await this.prisma.$transaction(tx =>
+        this.createEmailActionToken(tx, user.id, 'password_reset', now),
+      );
+      debugLink = await this.sendAuthEmail(
+        email,
+        'Restablece tu contraseña',
+        `Hola, ${user.displayName}`,
+        'Recibimos una solicitud para restablecer la contraseña de tu cuenta. El enlace es de un solo uso y vence automáticamente.',
+        'Restablecer contraseña',
+        this.emailActionLink('/restablecer-contrasena', token),
+      );
+    }
+    return {
+      message: 'Si existe una cuenta activa y verificada con esa dirección, recibirás instrucciones para restablecer la contraseña.',
+      ...(debugLink ? { debug_link: debugLink } : {}),
+    };
+  }
+
+  async confirmPasswordReset(dto: PasswordResetConfirmDto): Promise<Record<string, unknown>> {
+    const now = new Date();
+    const tokenHash = createHash('sha256').update(dto.token).digest();
+    const passwordHash = this.hashPassword(dto.new_password);
+    await this.prisma.$transaction(async tx => {
+      const token = await tx.authEmailToken.findFirst({
+        where: { tokenHash, purpose: 'password_reset', consumedAt: null, expiresAt: { gt: now } },
+        select: { id: true, userId: true },
+      });
+      if (!token) throw this.invalidEmailActionToken();
+      const consumed = await tx.authEmailToken.updateMany({
+        where: { id: token.id, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) throw this.invalidEmailActionToken();
+      const user = await tx.user.findUnique({
+        where: { id: token.userId },
+        select: { id: true, status: true, emailVerifiedAt: true },
+      });
+      if (!user || user.status !== 'active' || !user.emailVerifiedAt) throw this.invalidEmailActionToken();
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash, updatedAt: now },
+      });
+      await this.invalidateRefreshSessions(tx, user.id, now);
+      await tx.authEmailToken.updateMany({
+        where: { userId: user.id, purpose: 'password_reset', consumedAt: null },
+        data: { consumedAt: now },
+      });
+    });
+    return {
+      password_reset: true,
+      sessions_invalidated: true,
+      message: 'La contraseña fue restablecida. Inicia sesión nuevamente con tu nueva contraseña.',
+    };
+  }
+
+  async changeEmailPassword(userId: string, dto: ChangeEmailPasswordDto): Promise<Record<string, unknown>> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true, status: true },
+    });
+    if (!user || !user.passwordHash) throw new ConflictException({
+      code: 'EMAIL_PASSWORD_NOT_CONFIGURED',
+      message: 'Esta cuenta todavía no tiene una contraseña de correo configurada.',
+      details: {},
+    });
+    if (user.status !== 'active') throw new ForbiddenException({
+      code: 'ACCOUNT_NOT_ACTIVE',
+      message: 'La cuenta no está habilitada para cambiar la contraseña.',
+      details: {},
+    });
+    if (!this.verifyPassword(dto.current_password, user.passwordHash)) throw new UnauthorizedException({
+      code: 'CURRENT_PASSWORD_INVALID',
+      message: 'La contraseña actual no es correcta.',
+      details: {},
+    });
+    const now = new Date();
+    await this.prisma.$transaction(async tx => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash: this.hashPassword(dto.new_password), updatedAt: now },
+      });
+      await this.invalidateRefreshSessions(tx, user.id, now);
+    });
+    return {
+      password_changed: true,
+      sessions_invalidated: true,
+      message: 'La contraseña fue cambiada. Inicia sesión nuevamente para renovar tus sesiones.',
+    };
+  }
+
+  private emailLoginLocked(retryAfterSeconds: number): TooManyRequestsException {
+    return new TooManyRequestsException({
+      code: 'EMAIL_LOGIN_TEMPORARILY_BLOCKED',
+      message: 'Se bloquearon temporalmente los intentos de inicio de sesión para esta cuenta.',
+      details: { retry_after_seconds: Math.max(retryAfterSeconds, 1) },
     });
   }
 
-  async loginEmail(dto: LoginEmailDto, _request: Request): Promise<Record<string, unknown>> {
+  private async rejectEmailLogin(emailKey: string): Promise<never> {
+    const attemptsKey = `auth:email:login:attempts:v1:${emailKey}`;
+    const lockKey = `auth:email:login:lock:v1:${emailKey}`;
+    const maxAttempts = this.config.value.emailLoginMaxFailedAttempts ?? 5;
+    const lockSeconds = (this.config.value.emailLoginLockMinutes ?? 15) * 60;
+
+    try {
+      // Incremento, expiración y activación del bloqueo ocurren en un solo
+      // script Lua para que intentos simultáneos no superen el máximo.
+      const result = await this.redis.client.eval(
+        EMAIL_LOGIN_FAILURE_SCRIPT,
+        2,
+        attemptsKey,
+        lockKey,
+        String(lockSeconds),
+        String(maxAttempts),
+      ) as [number, number];
+      const outcome = Number(result[0]);
+      const remaining = Number(result[1]);
+      if (outcome <= 0) throw this.emailLoginLocked(remaining);
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Correo electrónico o contraseña incorrectos.',
+        details: { attempts_remaining: remaining },
+      });
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException({
+        code: 'RATE_LIMIT_STORE_UNAVAILABLE',
+        message: 'No fue posible comprobar los intentos de acceso temporalmente. Inténtalo más tarde.',
+        details: {},
+      });
+    }
+  }
+
+  private async checkEmailLoginLock(emailKey: string): Promise<void> {
+    const lockKey = `auth:email:login:lock:v1:${emailKey}`;
+    try {
+      if (await this.redis.client.exists(lockKey)) {
+        throw this.emailLoginLocked(await this.redis.client.ttl(lockKey));
+      }
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException({
+        code: 'RATE_LIMIT_STORE_UNAVAILABLE',
+        message: 'No fue posible comprobar los intentos de acceso temporalmente. Inténtalo más tarde.',
+        details: {},
+      });
+    }
+  }
+
+  private async clearEmailLoginFailures(emailKey: string): Promise<void> {
+    try {
+      await this.redis.client.del(
+        `auth:email:login:attempts:v1:${emailKey}`,
+        `auth:email:login:lock:v1:${emailKey}`,
+      );
+    } catch {
+      this.logger.warn('No fue posible limpiar el contador de intentos de inicio de sesión por correo.');
+    }
+  }
+
+  async loginEmail(dto: LoginEmailDto, request: Request): Promise<Record<string, unknown>> {
     const email = dto.email.trim().toLowerCase();
     const emailIndex = await this.crypto.blindIndex(email, 'users.email');
-    const now = new Date();
+    const rateIndex = await this.crypto.blindIndex(email, 'auth.email.login.rate_limit');
+    const emailKey = rateIndex.digest.toString('hex');
+    await this.checkEmailLoginLock(emailKey);
 
     const user = await this.prisma.user.findFirst({
       where: { emailHmac: prismaBytes(emailIndex.digest), deletedAt: null },
     });
-    if (!user) {
-      throw new UnauthorizedException({
-        code: 'INVALID_CREDENTIALS',
-        message: 'Correo electrónico o contraseña incorrectos.',
-        details: {},
+    if (!user || !user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
+      return this.rejectEmailLogin(emailKey);
+    }
+    await this.clearEmailLoginFailures(emailKey);
+
+    if (user.status === 'deletion_pending' || user.status === 'deleted') throw new ConflictException({
+      code: 'ACCOUNT_DELETION_PENDING',
+      message: 'La cuenta está en proceso de eliminación.',
+      details: {},
+    });
+    if (user.status === 'suspended') throw new ForbiddenException({
+      code: 'ACCOUNT_SUSPENDED',
+      message: 'La cuenta está suspendida. Contacta con soporte.',
+      details: {},
+    });
+    if (user.status === 'pending_verification' || !user.emailVerifiedAt) throw new ForbiddenException({
+      code: 'EMAIL_NOT_VERIFIED',
+      message: 'Debes verificar tu correo electrónico antes de iniciar sesión. Solicita un nuevo enlace de verificación.',
+      details: {},
+    });
+
+    const currentConsent = await this.prisma.consentLog.findFirst({
+      where: {
+        userId: user.id,
+        consentType: 'privacy_policy',
+        policyVersion: this.config.value.consentPolicyVersion,
+        accepted: true,
+      },
+      select: { id: true },
+    });
+    if (!currentConsent) {
+      if (dto.consent?.policy_version && dto.consent.policy_version !== this.config.value.consentPolicyVersion) {
+        throw new ForbiddenException({
+          code: 'CONSENT_VERSION_MISMATCH',
+          message: 'La política de privacidad cambió. Revisa y acepta la versión vigente antes de continuar.',
+          details: { required_policy_version: this.config.value.consentPolicyVersion },
+        });
+      }
+      if (!dto.consent?.accepted) throw new ForbiddenException({
+        code: 'CONSENT_REQUIRED',
+        message: 'Debes aceptar la versión vigente de la política de privacidad antes de iniciar sesión.',
+        details: { required_policy_version: this.config.value.consentPolicyVersion },
+      });
+      if (dto.consent.policy_version !== this.config.value.consentPolicyVersion) throw new ForbiddenException({
+        code: 'CONSENT_VERSION_MISMATCH',
+        message: 'La política de privacidad cambió. Revisa y acepta la versión vigente antes de continuar.',
+        details: { required_policy_version: this.config.value.consentPolicyVersion },
       });
     }
 
-    if (user.status === 'deletion_pending' || user.status === 'deleted') {
-      throw new ConflictException({
-        code: 'ACCOUNT_DELETION_PENDING',
-        message: 'La cuenta está en proceso de eliminación.',
-        details: {},
-      });
-    }
-    if (user.status === 'suspended') {
-      throw new ForbiddenException({
-        code: 'ACCOUNT_SUSPENDED',
-        message: 'La cuenta está suspendida. Contacta con soporte.',
-        details: {},
-      });
-    }
-
-    if (!user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
-      throw new UnauthorizedException({
-        code: 'INVALID_CREDENTIALS',
-        message: 'Correo electrónico o contraseña incorrectos.',
-        details: {},
-      });
-    }
-
-    return this.prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const userAgent = !currentConsent ? String(request.headers['user-agent'] ?? '').slice(0, 512) || null : null;
+    const ipAddress = !currentConsent ? (request.ip ?? request.socket.remoteAddress ?? null)?.slice(0, 64) ?? null : null;
+    const encryptedIp = ipAddress ? await this.crypto.encrypt(ipAddress, 'consent_logs.ip_address') : null;
+    const encryptedUserAgent = userAgent ? await this.crypto.encrypt(userAgent, 'consent_logs.user_agent') : null;
+    const result = await this.prisma.$transaction(async tx => {
       await tx.user.update({
         where: { id: user.id },
         data: { lastLoginAt: now, updatedAt: now },
       });
-
       const existingDevice = await tx.syncDevice.findUnique({ where: { id: dto.device_id } });
-      if (existingDevice && existingDevice.userId !== user.id) {
-        throw new ConflictException({
-          code: 'DEVICE_ID_IN_USE',
-          message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
-          details: {},
-        });
-      }
+      if (existingDevice && existingDevice.userId !== user.id) throw new ConflictException({
+        code: 'DEVICE_ID_IN_USE',
+        message: 'El identificador del dispositivo ya pertenece a otra cuenta.',
+        details: {},
+      });
       if (existingDevice) {
         await tx.syncDevice.update({
           where: { id: dto.device_id },
           data: {
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
-            revokedAt: null,
-            deletedAt: null,
-            updatedAt: now,
+            platform: dto.platform, clientVersion: dto.app_version, lastSeenAt: now,
+            revokedAt: null, deletedAt: null, updatedAt: now,
           },
         });
       } else {
         await tx.syncDevice.create({
           data: {
-            id: dto.device_id,
-            userId: user.id,
-            platform: dto.platform,
-            clientVersion: dto.app_version,
-            lastSeenAt: now,
+            id: dto.device_id, userId: user.id, platform: dto.platform,
+            clientVersion: dto.app_version, lastSeenAt: now,
           },
         });
       }
-
+      if (!currentConsent) {
+        await tx.consentLog.create({
+          data: {
+            id: generateUuidV7(), userId: user.id, consentType: 'privacy_policy',
+            policyVersion: this.config.value.consentPolicyVersion, accepted: true,
+            clientCapturedAt: null, receivedAt: now, source: 'mobile', appVersion: dto.app_version,
+            ipCiphertext: encryptedIp ? prismaBytes(encryptedIp.ciphertext) : undefined,
+            ipNonce: encryptedIp ? prismaBytes(encryptedIp.nonce) : undefined,
+            ipTag: encryptedIp ? prismaBytes(encryptedIp.tag) : undefined,
+            ipEncryptedDek: encryptedIp ? prismaBytes(encryptedIp.encryptedDek) : undefined,
+            ipKeyVersion: encryptedIp?.keyVersion,
+            userAgentCiphertext: encryptedUserAgent ? prismaBytes(encryptedUserAgent.ciphertext) : undefined,
+            userAgentNonce: encryptedUserAgent ? prismaBytes(encryptedUserAgent.nonce) : undefined,
+            userAgentTag: encryptedUserAgent ? prismaBytes(encryptedUserAgent.tag) : undefined,
+            userAgentEncryptedDek: encryptedUserAgent ? prismaBytes(encryptedUserAgent.encryptedDek) : undefined,
+            userAgentKeyVersion: encryptedUserAgent?.keyVersion,
+          },
+        });
+      }
       const tokens = await this.createTokenPair(tx, user.id, user.role, dto.device_id);
       return {
         tokens,
         is_new_user: false,
-        user: {
-          id: user.id,
-          email,
-          display_name: user.displayName,
-          role: user.role,
-          created_at: user.createdAt,
-        },
+        user: { id: user.id, email, display_name: user.displayName, role: user.role, created_at: user.createdAt },
       };
     });
+    return result;
   }
 
   private async clearOtpChallengeKey(phoneKey: string): Promise<void> {

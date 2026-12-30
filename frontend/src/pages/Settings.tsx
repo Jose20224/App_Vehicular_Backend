@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { v7 } from 'uuid';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { version as APP_VERSION } from '../../package.json';
 import { api, deviceId } from '../api';
 import { AppUpdatePrompt } from '../components/AppUpdatePrompt';
 import { getInstalledAppInfo } from '../updater';
 import { useSession } from '../session';
-import type { AppNotification, Collection, Contact, Preferences, Profile } from '../models';
+import type { AppNotification, Collection, Contact, Preferences, Profile, SessionDevice } from '../models';
 import {
   Confirm,
   Empty,
@@ -37,6 +41,7 @@ export default function SettingsPages({
       <Route path="sincronizacion" element={<Sync />} />
       <Route path="permisos" element={<Permissions />} />
       <Route path="seguridad" element={<Security />} />
+      <Route path="dispositivos" element={<Devices />} />
     </Routes>
   );
 }
@@ -89,6 +94,7 @@ function Settings() {
           to="/ajustes/permisos"
         />
         <Row icon="shield" title="Seguridad de la sesión" to="/ajustes/seguridad" />
+        <Row icon="offline" title="Dispositivos conectados" subtitle="Revisa y revoca sesiones activas" to="/ajustes/dispositivos" />
         <Row icon="document" title="Privacidad y mis datos" to="/ajustes/privacidad" />
       </div>
       <ErrorNotice error={action.error} />
@@ -181,18 +187,44 @@ function EditAccount() {
   );
 }
 function Notifications() {
-  const query = useApiQuery<Collection<AppNotification>>('/notifications');
+  const { user } = useSession();
+  const query = useInfiniteQuery({
+    queryKey: ['api', user?.id ?? 'public', '/notifications?limit=50'],
+    queryFn: ({ pageParam, signal }) =>
+      api<Collection<AppNotification> & { unread_count?: number }>(
+        `/notifications?limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`,
+        { signal },
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && lastPage.next_cursor ? lastPage.next_cursor : undefined,
+  });
   const action = useAction();
   const cache = useQueryClient();
+  const notifications = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const unreadCount = query.data?.pages[0]?.unread_count ??
+    notifications.filter((notification) => !notification.read_at).length;
   return (
     <Page title="Notificaciones">
       <ErrorNotice error={query.error} />
       <ErrorNotice error={action.error} />
+      {unreadCount > 0 && (
+        <button
+          className="button secondary full"
+          disabled={action.pending}
+          onClick={() => void action.run(async () => {
+            await api('/notifications/read-all', { method: 'PATCH' });
+            await cache.invalidateQueries({ queryKey: ['api'] });
+          })}
+        >
+          Marcar todas como leídas ({unreadCount})
+        </button>
+      )}
       {query.isPending ? (
         <Loading />
-      ) : query.data?.items.length ? (
+      ) : notifications.length ? (
         <div className="stack">
-          {query.data.items.map((n) => (
+          {notifications.map((n) => (
             <article className={`card notification ${n.read_at ? '' : 'unread'}`} key={n.id}>
               <div className="row">
                 <span className="tile-icon">
@@ -225,6 +257,15 @@ function Notifications() {
               </div>
             </article>
           ))}
+          {query.hasNextPage && (
+            <button
+              className="button secondary full"
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {query.isFetchingNextPage ? 'Cargando avisos…' : 'Cargar más notificaciones'}
+            </button>
+          )}
         </div>
       ) : (
         !query.error && <Empty title="Estás al día">Tus avisos aparecerán aquí.</Empty>
@@ -237,6 +278,7 @@ function Contacts() {
   const action = useAction();
   const cache = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Contact | null>(null);
   const [remove, setRemove] = useState<string>();
   const [id, setId] = useState(() => v7());
   return (
@@ -247,7 +289,10 @@ function Contacts() {
         <button
           className="icon-button"
           aria-label="Agregar contacto"
-          onClick={() => setAdding(!adding)}
+          onClick={() => {
+            setEditing(null);
+            setAdding(!adding);
+          }}
         >
           <Icon name="plus" />
         </button>
@@ -266,11 +311,24 @@ function Contacts() {
                 <div className="row-text">
                   <h2>{c.name}</h2>
                   <small>
-                    {c.relationship_label}
+                    {c.relationship_label || 'Sin relación indicada'}
                     {c.is_primary ? ' · Principal' : ''}
                   </small>
                 </div>
                 <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Editar a ${c.name}`}
+                  onClick={() => {
+                    setAdding(false);
+                    setEditing(c);
+                    setRemove(undefined);
+                  }}
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
                   className="icon-button"
                   aria-label={`Eliminar a ${c.name}`}
                   onClick={() => setRemove(c.id)}
@@ -288,6 +346,68 @@ function Contacts() {
         !query.error && (
           <Empty title="Tu red de confianza">Agrega un contacto para tenerlo siempre a mano.</Empty>
         )
+      )}
+      {editing && (
+        <form
+          className="card stack"
+          key={editing.id}
+          onSubmit={(e) => {
+            const f = formValues(e);
+            void action.run(async () => {
+              await api(`/me/emergency-contacts/${editing.id}`, {
+                method: 'PATCH',
+                body: {
+                  name: f.name,
+                  relationship_label: f.relationship.trim() ? f.relationship.trim() : null,
+                  phone_e164: f.phone,
+                  is_primary: f.primary === 'on',
+                },
+              });
+              await cache.invalidateQueries({ queryKey: ['api'] });
+              setEditing(null);
+            });
+          }}
+        >
+          <h2>Editar contacto</h2>
+          <label>
+            Nombre
+            <input name="name" required maxLength={120} defaultValue={editing.name} />
+          </label>
+          <label>
+            Relación
+            <input
+              name="relationship"
+              maxLength={40}
+              placeholder="Familiar, amistad…"
+              defaultValue={editing.relationship_label || ''}
+            />
+          </label>
+          <label>
+            Teléfono
+            <input
+              name="phone"
+              type="tel"
+              required
+              maxLength={16}
+              pattern="\\+[1-9][0-9]{7,14}"
+              placeholder="+50588881234"
+              defaultValue={editing.phone_e164 || editing.phone || ''}
+            />
+          </label>
+          <label className="checkbox">
+            <input name="primary" type="checkbox" defaultChecked={editing.is_primary} />
+            Contacto principal
+          </label>
+          <Submit pending={action.pending}>Guardar cambios</Submit>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.pending}
+            onClick={() => setEditing(null)}
+          >
+            Cancelar
+          </button>
+        </form>
       )}
       {adding && (
         <form
@@ -326,7 +446,7 @@ function Contacts() {
               name="phone"
               type="tel"
               required
-              pattern="\+[1-9][0-9]{7,14}"
+              pattern="\\+[1-9][0-9]{7,14}"
               placeholder="+50588881234"
             />
           </label>
@@ -346,6 +466,7 @@ function Contacts() {
             void action.run(async () => {
               await api(`/me/emergency-contacts/${remove}`, { method: 'DELETE' });
               await cache.invalidateQueries({ queryKey: ['api'] });
+              if (editing?.id === remove) setEditing(null);
               setRemove(undefined);
             })
           }
@@ -449,13 +570,23 @@ function ReminderPreferences() {
         <h2>Próximos avisos</h2>
       </div>
       <ErrorNotice error={schedule.error} />
-      {schedule.data?.items.map((r) => (
-        <Row
-          key={r.id}
-          title={r.title}
-          subtitle={new Date(r.scheduled_at).toLocaleString('es-NI')}
-        />
-      ))}
+      {schedule.isPending ? (
+        <Loading />
+      ) : schedule.data?.items.length ? (
+        schedule.data.items.map((r) => (
+          <Row
+            key={r.id}
+            title={r.title}
+            subtitle={new Date(r.scheduled_at).toLocaleString('es-NI')}
+          />
+        ))
+      ) : (
+        !schedule.error && (
+          <Empty title="No hay avisos programados">
+            Cuando tengas documentos con fechas de vencimiento y recordatorios activos, aparecerán aquí.
+          </Empty>
+        )
+      )}
     </Page>
   );
 }
@@ -481,13 +612,34 @@ function Privacy() {
         onClick={() =>
           void action.run(async () => {
             const data = await api('/me/export');
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const json = JSON.stringify(data, null, 2);
+            const filename = `registro-mis-datos-${new Date().toISOString().slice(0, 10)}.json`;
+            if (Capacitor.isNativePlatform()) {
+              const file = await Filesystem.writeFile({
+                path: filename,
+                data: json,
+                directory: Directory.Cache,
+                encoding: Encoding.UTF8,
+              });
+              await Share.share({
+                title: 'Exportación de mis datos',
+                files: [file.uri],
+                dialogTitle: 'Guardar o compartir exportación',
+              });
+              return;
+            }
+            const exportFile = new File([json], filename, { type: 'application/json' });
+            if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [exportFile] })) {
+              await navigator.share({ title: 'Exportación de mis datos', files: [exportFile] });
+              return;
+            }
+            const blob = new Blob([json], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'registro-mis-datos.json';
+            a.download = filename;
             a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            window.setTimeout(() => URL.revokeObjectURL(url), 30000);
           })
         }
       >
@@ -543,7 +695,7 @@ function Sync() {
         disabled={action.pending || !online}
         onClick={() =>
           void action.run(async () => {
-            setStatus(await api(`/sync/status?device_id=${deviceId()}&client_version=0.1.0`));
+            setStatus(await api(`/sync/status?device_id=${deviceId()}&client_version=${encodeURIComponent(APP_VERSION)}`));
             await cache.invalidateQueries({ queryKey: ['api'] });
           })
         }
@@ -570,6 +722,68 @@ function Sync() {
     </Page>
   );
 }
+function Devices() {
+  const query = useApiQuery<Collection<SessionDevice>>('/me/devices');
+  const action = useAction();
+  const cache = useQueryClient();
+  const navigate = useNavigate();
+  const { purge } = useSession();
+  const [revoking, setRevoking] = useState<string>();
+  return (
+    <Page title="Dispositivos conectados" description="Sesiones que tienen acceso a tu cuenta.">
+      <ErrorNotice error={query.error} />
+      <ErrorNotice error={action.error} />
+      {query.isPending ? (
+        <Loading />
+      ) : query.data?.items.length ? (
+        <div className="stack">
+          {query.data.items.map((device) => (
+            <article className="card stack" key={device.id}>
+              <div className="row">
+                <span className="tile-icon"><Icon name="shield" /></span>
+                <div className="row-text">
+                  <h2>{device.device_label || (device.platform === 'web' ? 'Navegador web' : 'Dispositivo móvil')}</h2>
+                  <small>
+                    {device.platform === 'web' ? 'Web' : device.platform === 'ios' ? 'iPhone / iPad' : 'Android'}
+                    {device.client_version ? ` · Versión ${device.client_version}` : ''}
+                    {device.is_current ? ' · Este dispositivo' : ''}
+                  </small>
+                </div>
+              </div>
+              <small className="fine">
+                Última actividad: {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString('es-NI') : 'Sin registro'}
+              </small>
+              <button className="button secondary full" disabled={action.pending} onClick={() => setRevoking(device.id)}>
+                {device.is_current ? 'Cerrar esta sesión' : 'Revocar acceso'}
+              </button>
+            </article>
+          ))}
+        </div>
+      ) : (
+        !query.error && <Empty title="No hay sesiones activas">Los dispositivos que inicien sesión aparecerán aquí.</Empty>
+      )}
+      {revoking && (
+        <Confirm
+          title={query.data?.items.find((device) => device.id === revoking)?.is_current ? '¿Cerrar esta sesión?' : '¿Revocar este dispositivo?'}
+          close={() => setRevoking(undefined)}
+          pending={action.pending}
+          confirm={() => void action.run(async () => {
+            const result = await api<{ is_current: boolean }>(`/me/devices/${revoking}`, { method: 'DELETE' });
+            if (result.is_current) {
+              purge();
+              navigate('/bienvenida', { replace: true });
+              return;
+            }
+            await cache.invalidateQueries({ queryKey: ['api'] });
+            setRevoking(undefined);
+          })}
+        >
+          El dispositivo perderá el acceso a la cuenta y sus tokens de sesión dejarán de ser válidos.
+        </Confirm>
+      )}
+    </Page>
+  );
+}
 function Permissions() {
   return (
     <Page title="Permisos de la aplicación">
@@ -589,22 +803,53 @@ function Permissions() {
   );
 }
 function Security() {
+  const action = useAction();
+  const { logout } = useSession();
+  const [changed, setChanged] = useState(false);
+
   return (
     <Page title="Seguridad de tu sesión">
       <section className="card stack">
         <Icon name="shield" size={42} />
-        <h2>Credenciales en memoria</h2>
-        <p>
-          Los tokens de acceso no se guardan en localStorage. Si recargas o cierras la aplicación,
-          tendrás que verificar tu teléfono nuevamente.
-        </p>
-        <p>
-          La huella y el PIN de las plantillas aún requieren un almacén seguro nativo. No se
-          presenta un bloqueo visual como si protegiera tus documentos.
-        </p>
-        <Link to="/ajustes/privacidad" className="button secondary">
-          Gestionar mis datos
-        </Link>
+        <h2>Cambiar contraseña</h2>
+        <p>Para cambiarla debes confirmar tu contraseña actual. Al guardar, se cerrarán las demás sesiones y tendrás que iniciar sesión nuevamente.</p>
+        <ErrorNotice error={action.error} />
+        {changed ? (
+          <>
+            <p role="status" className="notice success">La contraseña fue cambiada. Cierra esta sesión e ingresa con la contraseña nueva.</p>
+            <button className="button full" onClick={() => void logout()}>Cerrar sesión</button>
+          </>
+        ) : (
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const currentPassword = String(data.get('current_password') || '');
+            const newPassword = String(data.get('new_password') || '');
+            const confirmation = String(data.get('confirm_password') || '');
+            if (newPassword !== confirmation) return;
+            void action.run(async () => {
+              await api('/auth/email/password/change', {
+                method: 'POST',
+                body: { current_password: currentPassword, new_password: newPassword },
+              });
+              setChanged(true);
+            });
+          }}>
+            <label>Contraseña actual
+              <input name="current_password" type="password" required maxLength={128} autoComplete="current-password" />
+            </label>
+            <label>Nueva contraseña
+              <input name="new_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
+            </label>
+            <label>Confirmar nueva contraseña
+              <input name="confirm_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
+            </label>
+            <Submit pending={action.pending}>Actualizar contraseña</Submit>
+          </form>
+        )}
+        <p className="fine">Las cuentas que acceden únicamente mediante OTP todavía no tienen una contraseña de correo que cambiar.</p>
+        <Link to="/ajustes/privacidad" className="button secondary">Gestionar mis datos</Link>
       </section>
     </Page>
   );

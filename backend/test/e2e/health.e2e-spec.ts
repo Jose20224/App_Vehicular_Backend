@@ -151,8 +151,8 @@ describe('GET /health (PostGIS + Redis mediante Testcontainers)', () => {
       .expect(200)
       .expect(({ body }) => {
         expect(body.status).toBe('ok');
-        expect(body.dependencies).toEqual({ database: 'up', redis: 'up' });
-        expect(typeof body.server_time).toBe('string');
+        expect(body.checks).toEqual({ api: 'ok', database: 'ok', redis: 'ok' });
+        expect(typeof body.timestamp).toBe('string');
       });
   });
 

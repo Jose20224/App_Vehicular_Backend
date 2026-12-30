@@ -24,9 +24,20 @@ export class RemindersController {
 
   @Get('notifications')
   @ApiOperation({ summary: 'Consultar historial propio de notificaciones.' })
-  notifications(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
+  notifications(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
     const parsed = limit && /^\d+$/.test(limit) ? Number(limit) : 50;
-    return this.reminders.listNotifications(user.id, parsed);
+    return this.reminders.listNotifications(user.id, parsed, cursor);
+  }
+
+  @Patch('notifications/read-all')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Marcar todas las notificaciones propias como leídas.' })
+  markAllRead(@CurrentUser() user: AuthenticatedUser) {
+    return this.reminders.markAllRead(user.id);
   }
 
   @Patch('notifications/:id/read')

@@ -10,7 +10,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { prismaBytes } from '../../database/prisma-bytes';
 import { FieldCryptoService } from '../../security/field-crypto.service';
-import { AccountStorageCleanupService } from '../../security/account-storage-cleanup.service';
+import { StorageCleanupOutboxService } from '../../security/storage-cleanup-outbox.service';
 import { generateUuidV7 } from '../../common/uuid-v7';
 import type { PatchMeDto } from './dto/patch-me.dto';
 import type { RegisterDeviceDto } from './dto/register-device.dto';
@@ -21,7 +21,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: FieldCryptoService,
-    private readonly storageCleanup: AccountStorageCleanupService,
+    private readonly storageCleanup: StorageCleanupOutboxService,
   ) {}
 
   async getMe(userId: string): Promise<Record<string, unknown>> {
@@ -57,6 +57,7 @@ export class UsersService {
       role: user.role,
       status: user.status,
       phone_verified_at: user.phoneVerifiedAt,
+      email_verified_at: user.emailVerifiedAt,
       created_at: user.createdAt,
       updated_at: user.updatedAt,
     };
@@ -89,6 +90,77 @@ export class UsersService {
       throw error;
     }
     return this.getMe(userId);
+  }
+
+  async listDevices(userId: string, currentDeviceId: string): Promise<Record<string, unknown>> {
+    const rows = await this.prisma.syncDevice.findMany({
+      where: { userId, revokedAt: null, deletedAt: null },
+      orderBy: [{ lastSeenAt: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        platform: true,
+        deviceLabel: true,
+        clientVersion: true,
+        lastSeenAt: true,
+        createdAt: true,
+      },
+    });
+    const items = rows.map((device) => ({
+      id: device.id,
+      platform: device.platform,
+      device_label: device.deviceLabel,
+      client_version: device.clientVersion,
+      last_seen_at: device.lastSeenAt,
+      created_at: device.createdAt,
+      is_current: device.id === currentDeviceId,
+    }));
+    return { items, count: items.length };
+  }
+
+  async revokeDevice(userId: string, deviceId: string, currentDeviceId: string): Promise<Record<string, unknown>> {
+    const now = new Date();
+    const revoked = await this.prisma.$transaction(async (tx) => {
+      const device = await tx.syncDevice.findFirst({
+        where: { id: deviceId, userId, revokedAt: null, deletedAt: null },
+        select: { id: true },
+      });
+      if (!device) return false;
+
+      const updated = await tx.syncDevice.updateMany({
+        where: { id: deviceId, userId, revokedAt: null, deletedAt: null },
+        data: { revokedAt: now, updatedAt: now },
+      });
+      if (updated.count !== 1) return false;
+
+      await tx.refreshToken.updateMany({
+        where: { userId, deviceId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.deviceToken.updateMany({
+        where: { userId, syncDeviceId: deviceId, status: 'active' },
+        data: {
+          status: 'revoked',
+          tokenCiphertext: null,
+          tokenNonce: null,
+          tokenTag: null,
+          tokenEncryptedDek: null,
+          tokenKeyVersion: null,
+          tokenAadVersion: null,
+          tokenHash: null,
+          tokenHmacKeyVersion: null,
+          revokedAt: now,
+          updatedAt: now,
+        },
+      });
+      return true;
+    });
+
+    if (!revoked) throw new NotFoundException({
+      code: 'DEVICE_NOT_FOUND',
+      message: 'No se encontró un dispositivo activo de esta cuenta.',
+      details: {},
+    });
+    return { device_id: deviceId, revoked: true, is_current: deviceId === currentDeviceId };
   }
 
   async registerDevice(user: AuthenticatedUser, dto: RegisterDeviceDto): Promise<Record<string, unknown>> {
@@ -253,7 +325,7 @@ export class UsersService {
         select: {
           id: true, vehicleId: true, documentType: true, title: true, issuerName: true,
           validFrom: true, validUntil: true, fileStatus: true, originalFileName: true,
-          mimeType: true, fileSizeBytes: true, createdAt: true, updatedAt: true,
+          fileContentType: true, fileSizeBytes: true, createdAt: true, updatedAt: true,
         },
       }),
       this.prisma.insurancePolicy.findMany({
@@ -349,7 +421,7 @@ export class UsersService {
       valid_until: doc.validUntil?.toISOString().slice(0, 10) ?? null,
       file_status: doc.fileStatus,
       original_file_name: doc.originalFileName,
-      mime_type: doc.mimeType,
+      mime_type: doc.fileContentType,
       file_size_bytes: doc.fileSizeBytes?.toString() ?? null,
       created_at: doc.createdAt,
       updated_at: doc.updatedAt,
@@ -410,16 +482,19 @@ export class UsersService {
 
   async deleteMe(userId: string): Promise<Record<string, unknown>> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw this.localPurgeRequired();
-    if (user.status === 'deleted') throw this.localPurgeRequired();
+    if (!user || user.status === 'deleted') throw this.localPurgeRequired();
 
-    if (user.status !== 'deletion_pending') {
-      const pendingAt = new Date();
-      // Bloquea nuevas sesiones y detiene notificaciones antes de limpiar almacenamiento.
-      // SyncDevice se revoca al finalizar para permitir reintentar DELETE /me si el almacenamiento falla.
-      await this.prisma.$transaction(async (tx) => {
-        await tx.reminder.updateMany({ where: { userId, status: { in: ['scheduled', 'processing'] }, deletedAt: null }, data: { status: 'cancelled', cancelledAt: pendingAt } });
-        await tx.notificationPreference.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: pendingAt } });
+    await this.prisma.$transaction(async (tx) => {
+      if (user.status !== 'deletion_pending') {
+        const pendingAt = new Date();
+        await tx.reminder.updateMany({
+          where: { userId, status: { in: ['scheduled', 'processing'] }, deletedAt: null },
+          data: { status: 'cancelled', cancelledAt: pendingAt },
+        });
+        await tx.notificationPreference.updateMany({
+          where: { userId, deletedAt: null },
+          data: { deletedAt: pendingAt },
+        });
         await tx.user.update({
           where: { id: userId },
           data: { status: 'deletion_pending', updatedAt: pendingAt },
@@ -444,16 +519,57 @@ export class UsersService {
             updatedAt: pendingAt,
           },
         });
-      });
+      }
+
+      // Idempotently queue both private prefixes, including when retrying a legacy pending deletion.
+      await this.storageCleanup.enqueueAccountPrefixes(tx, userId);
+    });
+
+    // Fast path for the user's request. If Storage is unavailable, the durable
+    // tasks remain pending and the periodic worker will retry without user action.
+    await this.storageCleanup.processPendingBatch(20, userId);
+    return this.finalizePendingDeletion(userId);
+  }
+
+  async finalizePendingDeletion(userId: string): Promise<Record<string, unknown>> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw this.localPurgeRequired();
+    if (user.status === 'deleted') {
+      return { status: 'deleted', files_cleanup: 'deleted' };
+    }
+    if (user.status !== 'deletion_pending') {
+      return { status: user.status, files_cleanup: 'not_required' };
     }
 
-    // Primero se limpian los prefijos privados de la cuenta. Si el almacenamiento falla, se conserva
-    // deletion_pending y el usuario puede repetir DELETE /me sin reactivar la cuenta.
-    const filesCleanup = await this.storageCleanup.deleteUserObjects(userId);
-    const now = new Date();
+    const outstanding = await this.prisma.storageCleanupTask.count({
+      where: { userId, reason: 'account_deletion', status: { not: 'completed' } },
+    });
+    if (outstanding > 0) {
+      return {
+        status: 'deletion_pending',
+        files_cleanup: 'pending',
+        local_cleanup_code: 'LOCAL_DATA_PURGE_REQUIRED',
+        message: 'La cuenta está protegida. La limpieza de archivos se reintentará automáticamente.',
+      };
+    }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+    const finalized = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.user.findUnique({ where: { id: userId }, select: { status: true } });
+      if (!current || current.status === 'deleted') return false;
+      if (current.status !== 'deletion_pending') return false;
+
+      // Recheck inside the transaction so a concurrently re-created cleanup task
+      // cannot be skipped by finalization.
+      const remaining = await tx.storageCleanupTask.count({
+        where: { userId, reason: 'account_deletion', status: { not: 'completed' } },
+      });
+      if (remaining > 0) return false;
+
+      const now = new Date();
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
       await tx.deviceToken.updateMany({
         where: { userId },
         data: {
@@ -472,15 +588,35 @@ export class UsersService {
       });
       await tx.vehicleDocument.updateMany({
         where: { userId, deletedAt: null },
-        data: { deletedAt: now, updatedAt: now },
+        data: {
+          deletedAt: now,
+          fileObjectKey: null,
+          pendingObjectKey: null,
+          pendingContentType: null,
+          pendingSizeBytes: null,
+          pendingUrlIssuedAt: null,
+          pendingOriginalFileName: null,
+          fileContentType: null,
+          fileSizeBytes: null,
+        },
       });
       await tx.insurancePolicy.updateMany({
         where: { userId, deletedAt: null },
-        data: { deletedAt: now, updatedAt: now },
+        data: { deletedAt: now, status: 'archived', archivedAt: now },
       });
       await tx.vehicle.updateMany({
         where: { userId, deletedAt: null },
-        data: { deletedAt: now, updatedAt: now },
+        data: {
+          deletedAt: now,
+          photoObjectKey: null,
+          photoPendingObjectKey: null,
+          photoPendingMimeType: null,
+          photoPendingSizeBytes: null,
+          photoPendingUrlIssuedAt: null,
+          photoMimeType: null,
+          photoSizeBytes: null,
+          photoStatus: 'none',
+        },
       });
       await tx.emergencyContact.updateMany({
         where: { userId, deletedAt: null },
@@ -502,9 +638,16 @@ export class UsersService {
           updatedAt: now,
         },
       });
-      // ConsentLog es append-only salvo esta operación de anonimización autorizada.
+      // ConsentLog es append-only salvo esta operación autorizada de anonimización.
+      await tx.authEmailToken.updateMany({
+        where: { userId, consumedAt: null },
+        data: { consumedAt: now },
+      });
       await tx.consentLog.updateMany({
-        where: { userId, OR: [{ ipCiphertext: { not: null } }, { userAgentCiphertext: { not: null } }] },
+        where: {
+          userId,
+          OR: [{ ipCiphertext: { not: null } }, { userAgentCiphertext: { not: null } }],
+        },
         data: {
           ipCiphertext: null, ipNonce: null, ipTag: null, ipEncryptedDek: null, ipKeyVersion: null,
           userAgentCiphertext: null, userAgentNonce: null, userAgentTag: null,
@@ -519,6 +662,7 @@ export class UsersService {
           updatedAt: now,
           passwordHash: null,
           emailVerifiedAt: null,
+          emailVerificationPreviousStatus: null,
           phoneCiphertext: null,
           phoneNonce: null,
           phoneTag: null,
@@ -538,13 +682,23 @@ export class UsersService {
           lastLoginAt: null,
         },
       });
+      return true;
     });
+
+    if (!finalized) {
+      return {
+        status: 'deletion_pending',
+        files_cleanup: 'pending',
+        local_cleanup_code: 'LOCAL_DATA_PURGE_REQUIRED',
+        message: 'La cuenta está protegida. La limpieza se reintentará automáticamente.',
+      };
+    }
 
     return {
       status: 'deleted',
-      files_cleanup: filesCleanup,
+      files_cleanup: 'deleted',
       local_cleanup_code: 'LOCAL_DATA_PURGE_REQUIRED',
-      message: 'La cuenta fue eliminada y las sesiones y dispositivos quedaron invalidados. Borra todos los datos privados locales.',
+      message: 'La cuenta fue eliminada y las sesiones y dispositivos quedaron invalidados. Borra los datos privados locales.',
     };
   }
 

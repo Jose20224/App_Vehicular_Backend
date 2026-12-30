@@ -23,8 +23,9 @@ Tokens FCM se descifran solo en memoria, nunca se registran en logs. Respuestas 
 - `GET /api/v1/reminders/schedule`: próximos 90 días, solo recordatorios futuros, con `id`, `document_id`, `scheduled_at`, `title`, `body` y `lead_time_days`. Si `local_enabled=false`, devuelve una agenda vacía.
 - `GET /api/v1/me/notification-preferences`: preferencias efectivas; crea defaults si todavía no existen.
 - `PATCH /api/v1/me/notification-preferences`: `enabled_offsets`, `preferred_time`, `push_enabled`, `local_enabled`, `in_app_enabled`.
-- `GET /api/v1/notifications?limit=50`: historial propio, máximo 100.
+- `GET /api/v1/notifications?limit=50&cursor=`: historial propio paginado con cursor estable (`created_at DESC, id DESC`), máximo 100 por página. Devuelve `items`, `count`, `unread_count`, `has_more` y `next_cursor`.
 - `PATCH /api/v1/notifications/:id/read`: marca como leído un evento propio.
+- `PATCH /api/v1/notifications/read-all`: marca como leídas todas las notificaciones pendientes del usuario autenticado.
 - `PATCH /api/v1/documents/:id`: editar título/emisor/vigencia y reemplazar programación.
 
 La aplicación móvil programa notificaciones locales desde `GET /reminders/schedule`; son una proyección offline y no se consideran confirmación de entrega del servidor.

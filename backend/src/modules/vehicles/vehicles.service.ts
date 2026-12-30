@@ -11,6 +11,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { prismaBytes } from '../../database/prisma-bytes';
 import { FieldCryptoService } from '../../security/field-crypto.service';
+import { StorageCleanupOutboxService } from '../../security/storage-cleanup-outbox.service';
 import { ObjectStorageService } from '../../storage/object-storage.service';
 import { AppConfigService } from '../../config/config.module';
 import type { CreateVehicleDto } from './dto/create-vehicle.dto';
@@ -34,6 +35,7 @@ export class VehiclesService {
     private readonly crypto: FieldCryptoService,
     private readonly storage: ObjectStorageService,
     private readonly config: AppConfigService,
+    private readonly cleanupOutbox?: StorageCleanupOutboxService,
   ) {}
 
   async create(userId: string, dto: CreateVehicleDto): Promise<Record<string, unknown>> {
@@ -289,21 +291,60 @@ export class VehiclesService {
 
   async delete(userId: string, id: string): Promise<Record<string, unknown>> {
     const deletedAt = new Date();
-    const result = await this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       const vehicle = await tx.vehicle.findFirst({
         where: { id, userId, deletedAt: null },
         select: { id: true, photoObjectKey: true, photoPendingObjectKey: true },
       });
       if (!vehicle) throw this.notFound();
 
-      const documentIds = (await tx.vehicleDocument.findMany({ where: { userId, vehicleId: id, deletedAt: null }, select: { id: true } })).map((doc) => doc.id);
-      await tx.reminder.updateMany({
-        where: { userId, vehicleDocumentId: { in: documentIds }, status: { in: ['scheduled', 'processing'] }, deletedAt: null },
-        data: { status: 'cancelled', cancelledAt: deletedAt },
-      });
-      await tx.vehicleDocument.updateMany({
+      const documents = await tx.vehicleDocument.findMany({
         where: { userId, vehicleId: id, deletedAt: null },
-        data: { deletedAt },
+        select: { id: true, fileObjectKey: true, pendingObjectKey: true },
+      });
+      for (const doc of documents) {
+        const changed = await tx.vehicleDocument.updateMany({
+          where: {
+            id: doc.id,
+            userId,
+            vehicleId: id,
+            deletedAt: null,
+            fileObjectKey: doc.fileObjectKey,
+            pendingObjectKey: doc.pendingObjectKey,
+          },
+          data: {
+            deletedAt,
+            fileObjectKey: null,
+            pendingObjectKey: null,
+            pendingContentType: null,
+            pendingSizeBytes: null,
+            pendingUrlIssuedAt: null,
+            pendingOriginalFileName: null,
+            fileContentType: null,
+            fileSizeBytes: null,
+          },
+        });
+        if (changed.count !== 1) {
+          throw new ConflictException({
+            code: 'VEHICLE_DOCUMENT_CHANGED',
+            message: 'Un documento cambió durante la eliminación del vehículo. Actualiza e inténtalo de nuevo.',
+            details: { document_id: doc.id },
+          });
+        }
+        await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
+        if (doc.pendingObjectKey !== doc.fileObjectKey) {
+          await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
+        }
+      }
+
+      await tx.reminder.updateMany({
+        where: {
+          userId,
+          vehicleDocumentId: { in: documents.map((doc) => doc.id) },
+          status: { in: ['scheduled', 'processing'] },
+          deletedAt: null,
+        },
+        data: { status: 'cancelled', cancelledAt: deletedAt },
       });
       await tx.insurancePolicy.updateMany({
         where: { userId, vehicleId: id, deletedAt: null },
@@ -311,17 +352,39 @@ export class VehiclesService {
       });
 
       const updated = await tx.vehicle.updateMany({
-        where: { id, userId, deletedAt: null },
-        // Conserva las keys privadas en el tombstone para que un futuro
-        // reconciliador pueda completar la limpieza si el almacenamiento no responde.
-        data: { deletedAt },
+        where: {
+          id,
+          userId,
+          deletedAt: null,
+          photoObjectKey: vehicle.photoObjectKey,
+          photoPendingObjectKey: vehicle.photoPendingObjectKey,
+        },
+        data: {
+          deletedAt,
+          photoObjectKey: null,
+          photoPendingObjectKey: null,
+          photoPendingMimeType: null,
+          photoPendingSizeBytes: null,
+          photoPendingUrlIssuedAt: null,
+          photoMimeType: null,
+          photoSizeBytes: null,
+          photoStatus: 'none',
+        },
       });
-      if (updated.count !== 1) throw this.notFound();
+      if (updated.count !== 1) {
+        throw new ConflictException({
+          code: 'VEHICLE_PHOTO_CHANGED',
+          message: 'La fotografía cambió durante la eliminación del vehículo. Actualiza e inténtalo de nuevo.',
+          details: {},
+        });
+      }
+      await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoObjectKey, 'vehicle_deleted');
+      if (vehicle.photoPendingObjectKey !== vehicle.photoObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoPendingObjectKey, 'vehicle_deleted');
+      }
       return vehicle;
     });
 
-    if (result.photoObjectKey) await this.storage.deleteObject(result.photoObjectKey);
-    if (result.photoPendingObjectKey) await this.storage.deleteObject(result.photoPendingObjectKey);
     return { id, deleted_at: deletedAt.toISOString(), status: 'deleted' };
   }
 
@@ -362,20 +425,58 @@ export class VehiclesService {
       });
     }
 
-    const pendingKey = `users/${userId}/vehicles/${id}/photos/${randomUUID()}`;
-    const signed = await this.storage.createUploadUrl(pendingKey, dto.content_type, dto.size_bytes);
-    const updated = await this.prisma.vehicle.updateMany({
-      where: { id, userId, deletedAt: null },
-      data: {
-        photoStatus: 'pending_upload',
-        photoPendingObjectKey: pendingKey,
-        photoPendingMimeType: dto.content_type,
-        photoPendingSizeBytes: BigInt(dto.size_bytes),
-      },
-    });
-    if (updated.count !== 1) throw this.notFound();
-    if (vehicle.photoPendingObjectKey) await this.storage.deleteObject(vehicle.photoPendingObjectKey);
+    const now = new Date();
+    if (vehicle.photoPendingObjectKey && vehicle.photoPendingUrlIssuedAt) {
+      const ageMs = now.getTime() - vehicle.photoPendingUrlIssuedAt.getTime();
+      const ttlMs = this.config.value.supabaseStorageUploadTtlSeconds * 1000;
+      if (ageMs < ttlMs) {
+        throw new ConflictException({
+          code: 'PHOTO_UPLOAD_ALREADY_PENDING',
+          message: 'Ya existe una subida de fotografía vigente. Completa esa carga o espera a que expire.',
+          details: { retry_after_seconds: Math.ceil((ttlMs - ageMs) / 1000) },
+        });
+      }
+    }
 
+    const pendingKey = `users/${userId}/vehicles/${id}/photos/${randomUUID()}`;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.vehicle.updateMany({
+        where: {
+          id,
+          userId,
+          deletedAt: null,
+          photoPendingObjectKey: vehicle.photoPendingObjectKey,
+        },
+        data: {
+          photoStatus: 'pending_upload',
+          photoPendingObjectKey: pendingKey,
+          photoPendingMimeType: dto.content_type,
+          photoPendingSizeBytes: BigInt(dto.size_bytes),
+          photoPendingUrlIssuedAt: now,
+        },
+      });
+      if (changed.count !== 1) return false;
+      if (vehicle.photoPendingObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(
+          tx,
+          userId,
+          vehicle.photoPendingObjectKey,
+          'vehicle_photo_upload_superseded',
+        );
+      }
+      return true;
+    });
+    if (!updated) {
+      throw new ConflictException({
+        code: 'PHOTO_UPLOAD_STATE_CHANGED',
+        message: 'El estado de la fotografía cambió. Actualiza la pantalla e inténtalo de nuevo.',
+        details: {},
+      });
+    }
+
+    // Persist before asking Storage for a signed URL so failed provider calls
+    // are still visible to the abandoned-upload reconciler.
+    const signed = await this.storage.createUploadUrl(pendingKey, dto.content_type, dto.size_bytes);
     return {
       vehicle_id: id,
       photo_status: 'pending_upload',
@@ -399,7 +500,8 @@ export class VehiclesService {
       });
     }
 
-    const metadata = await this.storage.headObject(vehicle.photoPendingObjectKey);
+    const pendingKey = vehicle.photoPendingObjectKey;
+    const metadata = await this.storage.headObject(pendingKey);
     if (metadata.contentLength !== undefined && metadata.contentLength !== Number(vehicle.photoPendingSizeBytes)) {
       throw new ConflictException({
         code: 'PHOTO_SIZE_MISMATCH',
@@ -415,30 +517,41 @@ export class VehiclesService {
       });
     }
 
-    const oldObjectKey = vehicle.photoObjectKey;
-    const updated = await this.prisma.vehicle.updateMany({
-      where: {
-        id,
-        userId,
-        deletedAt: null,
-        photoPendingObjectKey: vehicle.photoPendingObjectKey,
-      },
-      data: {
-        photoStatus: 'available',
-        photoObjectKey: vehicle.photoPendingObjectKey,
-        photoMimeType: vehicle.photoPendingMimeType,
-        photoSizeBytes: vehicle.photoPendingSizeBytes,
-        photoPendingObjectKey: null,
-        photoPendingMimeType: null,
-        photoPendingSizeBytes: null,
-      },
+    const promoted = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.vehicle.updateMany({
+        where: {
+          id,
+          userId,
+          deletedAt: null,
+          photoPendingObjectKey: pendingKey,
+        },
+        data: {
+          photoStatus: 'available',
+          photoObjectKey: pendingKey,
+          photoMimeType: vehicle.photoPendingMimeType,
+          photoSizeBytes: vehicle.photoPendingSizeBytes,
+          photoPendingObjectKey: null,
+          photoPendingMimeType: null,
+          photoPendingSizeBytes: null,
+          photoPendingUrlIssuedAt: null,
+        },
+      });
+      if (updated.count !== 1) return false;
+      if (vehicle.photoObjectKey && vehicle.photoObjectKey !== pendingKey) {
+        await this.cleanupOutbox?.enqueueObject(
+          tx,
+          userId,
+          vehicle.photoObjectKey,
+          'vehicle_photo_replaced',
+        );
+      }
+      return true;
     });
-    if (updated.count !== 1) throw new ConflictException({
+    if (!promoted) throw new ConflictException({
       code: 'PHOTO_UPLOAD_STATE_CHANGED',
       message: 'El estado de la fotografía cambió. Solicita una nueva URL de subida.',
       details: {},
     });
-    if (oldObjectKey && oldObjectKey !== vehicle.photoPendingObjectKey) await this.storage.deleteObject(oldObjectKey);
     return this.toResponse(await this.findOwned(userId, id));
   }
 
