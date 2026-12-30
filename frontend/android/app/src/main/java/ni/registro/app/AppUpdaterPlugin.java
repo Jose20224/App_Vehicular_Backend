@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
 
 /**
  * Local Capacitor plugin for safe direct-APK updates during testing/distribution.
- * Downloads only over HTTPS (including redirects), verifies optional SHA-256,
+ * Downloads only over HTTPS (including redirects), requires and verifies SHA-256,
  * and hands the APK off to Android's native package installer via FileProvider.
  */
 @CapacitorPlugin(name = "AppUpdater")
@@ -106,8 +106,8 @@ public class AppUpdaterPlugin extends Plugin {
             return;
         }
         String normalizedSha = expectedSha256 == null ? "" : expectedSha256.trim().toLowerCase(Locale.ROOT);
-        if (!normalizedSha.isEmpty() && !normalizedSha.matches("^[a-f0-9]{64}$")) {
-            call.reject("El hash SHA-256 de la actualización no es válido.", "INVALID_HASH");
+        if (!normalizedSha.matches("^[a-f0-9]{64}$")) {
+            call.reject("Se requiere un hash SHA-256 válido para instalar la actualización.", "INVALID_HASH");
             return;
         }
         if (!hasInstallPermission()) {
@@ -166,7 +166,7 @@ public class AppUpdaterPlugin extends Plugin {
                 }
 
                 String actualSha256 = toHex(digest.digest());
-                if (!normalizedSha.isEmpty() && !normalizedSha.equals(actualSha256)) {
+                if (!normalizedSha.equals(actualSha256)) {
                     safeDelete(targetFile);
                     call.reject(
                         "La verificación de integridad SHA-256 falló. El archivo descargado fue eliminado.",

@@ -35,7 +35,7 @@ interface NativeAppUpdaterPlugin {
   openExternalUrl(options: { url: string }): Promise<void>;
   downloadAndInstall(options: {
     url: string;
-    sha256?: string;
+    sha256: string;
   }): Promise<{ started: boolean; sha256: string; bytes: number }>;
   addListener(
     eventName: 'downloadProgress',
@@ -45,6 +45,138 @@ interface NativeAppUpdaterPlugin {
 
 const nativeUpdater = registerPlugin<NativeAppUpdaterPlugin>('AppUpdater');
 const DISMISSED_KEY = 'registro.update.dismissed.v1';
+const ANDROID_APPLICATION_ID = 'ni.registro.app';
+const GITHUB_REPOSITORY = 'Jose20224/App_Vehicular_Backend';
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isTrustedReleaseApkUrl(value: string, expectedVersion?: string): boolean {
+  try {
+    const url = new URL(value);
+    const segments = url.pathname.split('/');
+    const [repositoryOwner, repositoryName] = GITHUB_REPOSITORY.split('/');
+    if (
+      segments.length !== 7 ||
+      segments[1] !== repositoryOwner ||
+      segments[2] !== repositoryName ||
+      segments[3] !== 'releases' ||
+      segments[4] !== 'download'
+    ) {
+      return false;
+    }
+
+    const version = segments[5].startsWith('v') ? segments[5].slice(1) : '';
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === 'github.com' &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      VERSION_PATTERN.test(version) &&
+      segments[6] === 'Registro-' + version + '.apk' &&
+      (!expectedVersion || version === expectedVersion)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function compareVersions(a: string, b: string): number {
+  const parse = (value: string) =>
+    value
+      .split('-')[0]
+      .split('+')[0]
+      .split('.')
+      .map((part) => Number.parseInt(part, 10) || 0);
+  const left = parse(a);
+  const right = parse(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+export function isValidAppVersionResponse(
+  value: unknown,
+  installed: InstalledAppInfo,
+): value is AppVersionResponse {
+  if (!isRecord(value)) return false;
+
+  const requestedPlatform = installed.platform === 'web' ? 'android' : installed.platform;
+  if (
+    value.platform !== requestedPlatform ||
+    value.channel !== 'stable' ||
+    typeof value.configured !== 'boolean' ||
+    typeof value.update_available !== 'boolean' ||
+    typeof value.force_update !== 'boolean' ||
+    !Number.isSafeInteger(value.min_supported_version_code) ||
+    Number(value.min_supported_version_code) < 1
+  ) {
+    return false;
+  }
+
+  if (!value.configured) {
+    return (
+      !value.update_available &&
+      !value.force_update &&
+      value.latest_version === null &&
+      value.latest_version_code === null &&
+      value.apk_url === null &&
+      value.apk_sha256 === null
+    );
+  }
+
+  if (
+    typeof value.latest_version !== 'string' ||
+    !VERSION_PATTERN.test(value.latest_version) ||
+    typeof value.latest_version_code !== 'number' ||
+    !Number.isSafeInteger(value.latest_version_code) ||
+    value.latest_version_code < 1 ||
+    typeof value.apk_url !== 'string' ||
+    !isTrustedReleaseApkUrl(value.apk_url, value.latest_version) ||
+    typeof value.apk_sha256 !== 'string' ||
+    !SHA256_PATTERN.test(value.apk_sha256) ||
+    (value.release_notes !== null && typeof value.release_notes !== 'string') ||
+    (typeof value.release_notes === 'string' && value.release_notes.length > 1000) ||
+    (value.force_update && !value.update_available)
+  ) {
+    return false;
+  }
+
+  if (value.update_available) {
+    if (
+      installed.versionCode > 0 &&
+      value.latest_version_code <= installed.versionCode
+    ) {
+      return false;
+    }
+    if (
+      installed.versionCode <= 0 &&
+      compareVersions(value.latest_version, installed.versionName) <= 0
+    ) {
+      return false;
+    }
+  } else if (
+    installed.versionCode > 0 &&
+    value.latest_version_code > installed.versionCode
+  ) {
+    return false;
+  } else if (
+    installed.versionCode <= 0 &&
+    compareVersions(value.latest_version, installed.versionName) > 0
+  ) {
+    return false;
+  }
+
+  return true;
+}
 
 export function isAndroidNative(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -73,29 +205,37 @@ export async function checkForAppUpdate(signal?: AbortSignal): Promise<{
   installed: InstalledAppInfo;
   remote: AppVersionResponse;
 } | null> {
-  const installed = await getInstalledAppInfo();
-  const params = new URLSearchParams({
-    platform: installed.platform === 'web' ? 'android' : installed.platform,
-    channel: 'stable',
-    current_version: installed.versionName,
-  });
-  if (installed.versionCode > 0) {
-    params.set('version_code', String(installed.versionCode));
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) {
+    controller.abort();
+  } else {
+    signal?.addEventListener('abort', onAbort, { once: true });
+  }
 
   try {
+    const installed = await getInstalledAppInfo();
+    if (installed.platform === 'android' && installed.appId !== ANDROID_APPLICATION_ID) {
+      return null;
+    }
+    const params = new URLSearchParams({
+      platform: installed.platform === 'web' ? 'android' : installed.platform,
+      channel: 'stable',
+      current_version: installed.versionName,
+    });
+    if (installed.versionCode > 0) {
+      params.set('version_code', String(installed.versionCode));
+    }
+
     const response = await fetch(`${API_BASE}/app/version?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
     });
     if (!response.ok) return null;
-    const remote = (await response.json()) as AppVersionResponse;
+    const remote: unknown = await response.json();
+    if (!isValidAppVersionResponse(remote, installed)) return null;
     return { installed, remote };
   } catch {
     return null;
@@ -133,8 +273,8 @@ export async function openInstallSettings(): Promise<void> {
 }
 
 export async function openExternalUpdateUrl(url: string): Promise<void> {
-  if (!/^https:\/\//i.test(url)) {
-    throw new Error('La URL de descarga debe usar HTTPS.');
+  if (!isTrustedReleaseApkUrl(url)) {
+    throw new Error('La descarga debe provenir del APK oficial de GitHub Releases y usar HTTPS.');
   }
   if (isAndroidNative()) {
     await nativeUpdater.openExternalUrl({ url });
@@ -148,6 +288,12 @@ export async function downloadAndInstallApk(
   sha256: string | null,
   onProgress: (progress: DownloadProgress) => void,
 ): Promise<void> {
+  if (!isTrustedReleaseApkUrl(url)) {
+    throw new Error('El APK no pertenece a un Release oficial del repositorio.');
+  }
+  if (!sha256 || !SHA256_PATTERN.test(sha256.trim())) {
+    throw new Error('No se puede instalar una actualización sin un SHA-256 válido.');
+  }
   if (!isAndroidNative()) {
     await openExternalUpdateUrl(url);
     return;
@@ -156,7 +302,7 @@ export async function downloadAndInstallApk(
   try {
     await nativeUpdater.downloadAndInstall({
       url,
-      sha256: sha256 ?? undefined,
+      sha256,
     });
   } finally {
     await listener.remove();

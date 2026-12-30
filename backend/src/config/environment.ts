@@ -61,12 +61,7 @@ export interface AppEnvironment {
   fcmMode: FcmMode;
   firebaseServiceAccountBase64?: string;
   firebaseProjectId?: string;
-  appAndroidLatestVersion?: string;
-  appAndroidLatestVersionCode?: number;
   appAndroidMinVersionCode: number;
-  appAndroidApkUrl?: string;
-  appAndroidApkSha256?: string;
-  appAndroidReleaseNotes?: string;
   appAndroidForceUpdate: boolean;
 }
 
@@ -354,28 +349,11 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     else { try { JSON.parse(Buffer.from(firebaseServiceAccountBase64, 'base64').toString('utf8')); } catch { errors.push('FIREBASE_SERVICE_ACCOUNT_BASE64 debe contener una cuenta de servicio JSON válida en Base64.'); } }
     if (!firebaseProjectId) errors.push('FCM_MODE=firebase exige FIREBASE_PROJECT_ID.');
   }
-  const appAndroidLatestVersion = source.APP_ANDROID_LATEST_VERSION?.trim() || undefined;
-  if (appAndroidLatestVersion && !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(appAndroidLatestVersion)) {
-    errors.push('APP_ANDROID_LATEST_VERSION debe tener formato SemVer (ej. 0.3.3).');
-  }
-  const appAndroidLatestVersionCode = source.APP_ANDROID_LATEST_VERSION_CODE?.trim()
-    ? integer(source, 'APP_ANDROID_LATEST_VERSION_CODE', errors, 1, 2_147_483_647)
-    : undefined;
+  // Release metadata and APK URLs are sourced from the published GitHub Release.
+  // Only these two values remain operational policy controlled by the server.
   const appAndroidMinVersionCode = source.APP_ANDROID_MIN_VERSION_CODE?.trim()
     ? integer(source, 'APP_ANDROID_MIN_VERSION_CODE', errors, 1, 2_147_483_647)
     : 1;
-  if (appAndroidLatestVersionCode !== undefined && appAndroidMinVersionCode > appAndroidLatestVersionCode) {
-    errors.push('APP_ANDROID_MIN_VERSION_CODE no puede ser mayor que APP_ANDROID_LATEST_VERSION_CODE.');
-  }
-  const appAndroidApkUrl = source.APP_ANDROID_APK_URL?.trim() || undefined;
-  if (appAndroidApkUrl && !isUrl(appAndroidApkUrl, ['https:'])) {
-    errors.push('APP_ANDROID_APK_URL debe ser una URL HTTPS válida.');
-  }
-  const appAndroidApkSha256 = source.APP_ANDROID_APK_SHA256?.trim().toLowerCase() || undefined;
-  if (appAndroidApkSha256 && !/^[a-f0-9]{64}$/.test(appAndroidApkSha256)) {
-    errors.push('APP_ANDROID_APK_SHA256 debe ser un hash hexadecimal SHA-256 de 64 caracteres.');
-  }
-  const appAndroidReleaseNotes = source.APP_ANDROID_RELEASE_NOTES?.trim().slice(0, 1000) || undefined;
   const appAndroidForceUpdateRaw = source.APP_ANDROID_FORCE_UPDATE?.trim().toLowerCase();
   if (appAndroidForceUpdateRaw && !['true', 'false'].includes(appAndroidForceUpdateRaw)) {
     errors.push('APP_ANDROID_FORCE_UPDATE solo acepta true o false.');
@@ -443,12 +421,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     fcmMode,
     firebaseServiceAccountBase64,
     firebaseProjectId,
-    appAndroidLatestVersion,
-    appAndroidLatestVersionCode,
     appAndroidMinVersionCode,
-    appAndroidApkUrl,
-    appAndroidApkSha256,
-    appAndroidReleaseNotes,
     appAndroidForceUpdate,
   };
 }

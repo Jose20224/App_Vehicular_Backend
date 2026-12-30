@@ -41,7 +41,7 @@ export class AppReleaseController {
   @ApiQuery({ name: 'channel', required: false, example: 'stable' })
   @ApiQuery({ name: 'current_version', required: false, example: '0.1.0' })
   @ApiQuery({ name: 'version_code', required: false, example: 1 })
-  getVersion(@Query() query: AppVersionQueryDto): AppVersionResponse {
+  getVersion(@Query() query: AppVersionQueryDto): Promise<AppVersionResponse> {
     return this.appRelease.checkVersion({
       platform: query.platform,
       channel: query.channel,

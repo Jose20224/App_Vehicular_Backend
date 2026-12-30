@@ -7,6 +7,11 @@ coverage/
 .vite/
 .eslintcache
 
+# Claves privadas de firma Android (nunca versionar)
+*.jks
+*.keystore
+*.p12
+
 # Configuración local
 .env
 .env.*
