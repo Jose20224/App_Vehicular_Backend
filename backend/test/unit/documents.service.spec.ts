@@ -249,10 +249,11 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
       getObjectPrefix: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.7')),
       deleteObject: jest.fn().mockResolvedValue(undefined),
     } as unknown as ObjectStorageService;
+    const outbox = { enqueueObject: jest.fn().mockResolvedValue(undefined) };
     const service = new DocumentsService(prisma, {} as FieldCryptoService, storage, config, {
       regenerateForDocument: jest.fn().mockResolvedValue(undefined),
       cancelForDocument: jest.fn().mockResolvedValue(undefined),
-    } as never);
+    } as never, outbox as never);
 
     const result = await service.confirmUpload('user-1', 'doc-1');
 
