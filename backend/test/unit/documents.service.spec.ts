@@ -217,8 +217,11 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
 
   it('promueve el nuevo archivo solo tras verificarlo y luego elimina el anterior', async () => {
     const doc = {
-      id: 'doc-1', userId: 'user-1', vehicleId: 'vehicle-1', fileStatus: 'disponible',
+      id: 'doc-1', userId: 'user-1', vehicleId: 'vehicle-1', documentType: 'circulacion',
+      title: 'Circulación', issuerName: null, validFrom: null, validUntil: null,
+      fileStatus: 'disponible',
       fileObjectKey: 'users/u/v/documents/current', fileContentType: 'application/pdf', fileSizeBytes: 512n,
+      createdAt: new Date('2026-01-01T00:00:00Z'), updatedAt: new Date('2026-01-01T00:00:00Z'), syncVersion: 2n,
       originalFileName: 'anterior.pdf', pendingObjectKey: 'users/u/v/documents/pending',
       pendingContentType: 'application/pdf', pendingSizeBytes: 1024n, pendingUrlIssuedAt: new Date(),
       pendingOriginalFileName: 'nuevo.pdf', deletedAt: null,

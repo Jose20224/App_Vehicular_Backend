@@ -274,8 +274,10 @@ Los detalles de campos, errores e idempotencia están en [`docs/vehicles-contrac
 | GET | `/api/v1/vehicles/:vehicle_id/documents` | Bearer + propietario | Listar documentos activos del vehículo. |
 | POST | `/api/v1/vehicles/:vehicle_id/documents` | Bearer + propietario | Registrar documento con `file_status=pendiente_subida`. |
 | GET | `/api/v1/documents/:id` | Bearer + propietario | Consultar documento propio. |
-| POST | `/api/v1/documents/:id/upload-url` | Bearer + propietario | Solicitar PUT firmado para PDF/JPG/PNG/HEIC, máximo 10 MB. |
-| POST | `/api/v1/documents/:id/confirm` | Bearer + propietario | Verificar tamaño/MIME/magic bytes y cambiar a `disponible`. |
+| PATCH | `/api/v1/documents/:id` | Bearer + propietario | Editar título, emisor y vigencias. |
+| DELETE | `/api/v1/documents/:id` | Bearer + propietario | Borrado lógico, cancelar recordatorios y limpieza best-effort de archivos. |
+| POST | `/api/v1/documents/:id/upload-url` | Bearer + propietario | Solicitar PUT firmado; `replace_file=true` inicia un reemplazo seguro. |
+| POST | `/api/v1/documents/:id/confirm` | Bearer + propietario | Verificar archivo nuevo y activarlo. |
 | POST | `/api/v1/documents/:id/download-url` | Bearer + propietario | Crear GET firmado temporal para archivo disponible. |
 | GET | `/api/v1/vehicles/:vehicle_id/policies` | Bearer + propietario | Consultar póliza y su historial de renovaciones. |
 | POST | `/api/v1/vehicles/:vehicle_id/policies` | Bearer + propietario | Crear póliza y archivar la anterior si existe. |

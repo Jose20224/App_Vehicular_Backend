@@ -10,7 +10,7 @@ Todas las rutas, salvo las marcadas públicas, requieren `Authorization: Bearer 
 |---|---|
 | Ingreso y cuenta | `POST /auth/email/register`, `POST /auth/email/login`, `POST /auth/otp/request` y `POST /auth/otp/verify` (alternativa por teléfono), `POST /auth/refresh`, `POST /auth/logout`, `GET/PATCH /me`, `GET /me/export`, `DELETE /me` |
 | Inicio y vehículos | `GET/POST /vehicles`, `GET/PATCH/DELETE /vehicles/:id`, `GET /vehicles/:id/summary`, `POST /vehicles/:id/photo/upload-url`, `POST /vehicles/:id/photo/confirm` |
-| Documentos | `GET/POST /vehicles/:vehicleId/documents`, `GET /documents/:id`, `POST /documents/:id/upload-url`, `POST /documents/:id/confirm`, `POST /documents/:id/download-url` |
+| Documentos | `GET/POST /vehicles/:vehicleId/documents`, `GET/PATCH/DELETE /documents/:id`, `POST /documents/:id/upload-url`, `POST /documents/:id/confirm`, `POST /documents/:id/download-url` |
 | Pólizas | `GET/POST /vehicles/:vehicleId/policies` y consulta de detalle según la póliza asociada al vehículo |
 | Recordatorios | `GET /reminders/schedule`, `GET /notifications`, `PATCH /notifications/:id/read`, `GET/PATCH /me/notification-preferences` |
 | Contactos personales de emergencia | `GET/POST/PATCH/DELETE /me/emergency-contacts` |
