@@ -558,7 +558,6 @@ async function main() {
 
     const rollbackMigrationUrl =
       `postgresql://app_migrator:${MIGRATOR_PASSWORD}@${host}:${port}/vehicular_rollback_test?schema=public`;
-    const cli = path.join(ROOT, 'node_modules', 'prisma', 'build', 'index.js');
     rollbackConfigPath = path.join(ROOT, 'prisma.config.rollback.tmp.ts');
     fs.writeFileSync(rollbackConfigPath, [
       "import { defineConfig } from 'prisma/config';",
