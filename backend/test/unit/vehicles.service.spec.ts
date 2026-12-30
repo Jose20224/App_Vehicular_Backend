@@ -191,8 +191,19 @@ describe('VehiclesService', () => {
     expect(result).toEqual(expect.objectContaining({ vehicle_id: VEHICLE_ID, photo_status: 'pending_upload' }));
     expect(result).not.toHaveProperty('object_key');
     expect(tx.vehicle.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: VEHICLE_ID, userId: USER_ID, deletedAt: null },
-      data: expect.objectContaining({ photoStatus: 'pending_upload', photoPendingSizeBytes: 2048n }),
+      where: expect.objectContaining({
+        id: VEHICLE_ID,
+        userId: USER_ID,
+        deletedAt: null,
+        photoPendingObjectKey: null,
+      }),
+      data: expect.objectContaining({
+        photoStatus: 'pending_upload',
+        photoPendingMimeType: 'image/jpeg',
+        photoPendingSizeBytes: 2048n,
+        photoPendingObjectKey: expect.stringMatching(new RegExp(`^users/${USER_ID}/vehicles/${VEHICLE_ID}/photos/`)),
+        photoPendingUrlIssuedAt: expect.any(Date),
+      }),
     }));
   });
 
