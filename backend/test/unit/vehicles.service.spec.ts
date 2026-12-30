@@ -175,7 +175,7 @@ describe('VehiclesService', () => {
   });
 
   it('guarda metadatos pendientes y entrega URL firmada sin exponer la key S3', async () => {
-    const { service, prisma, tx, storage } = createHarness();
+    const { service, tx, storage } = createHarness();
     storage.createUploadUrl.mockResolvedValue({
       url: 'https://s3.example.invalid/signed',
       expiresInSeconds: 300,
