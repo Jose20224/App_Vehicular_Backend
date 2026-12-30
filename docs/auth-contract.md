@@ -77,7 +77,7 @@ Request:
 }
 ```
 
-`device_id` debe ser UUID v7; `platform` es `android` o `ios`. `consent` es obligatorio cuando no existe una identidad activa con la versión de política ya aceptada. Para alta nueva siempre es obligatorio.
+`device_id` debe ser UUID v7; `platform` es `android`, `ios` o `web`. El token FCM solo se registra desde Android/iOS. `consent` es obligatorio cuando no existe una identidad activa con la versión de política ya aceptada. Para alta nueva siempre es obligatorio.
 
 Flujo transaccional:
 
@@ -168,7 +168,7 @@ Revoca la familia asociada, el `SyncDevice` y los tokens FCM del dispositivo. Es
 
 ### `GET /api/v1/me`
 
-Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `phone`, `display_name`, `email`, `role`, `status`, `phone_verified_at`, `created_at`, `updated_at`.
+Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `phone`, `display_name`, `email`, `email_verified_at`, `role`, `status`, `phone_verified_at`, `created_at`, `updated_at`.
 
 ### `PATCH /api/v1/me`
 

@@ -82,6 +82,7 @@ it('GET notifications devuelve título, cuerpo y document_id de recordatorios de
           },
         },
       ]),
+      count: jest.fn().mockResolvedValue(1),
     },
   } as unknown as PrismaService;
   const service = new RemindersService(prisma);
@@ -90,6 +91,9 @@ it('GET notifications devuelve título, cuerpo y document_id de recordatorios de
 
   expect(result).toEqual({
     count: 1,
+    unread_count: 1,
+    has_more: false,
+    next_cursor: null,
     items: [
       {
         id: 'notif-1',
@@ -108,4 +112,20 @@ it('GET notifications devuelve título, cuerpo y document_id de recordatorios de
       },
     ],
   });
+});
+
+
+it('marca como leídas todas las notificaciones pendientes del usuario', async () => {
+  const prisma = {
+    notificationLog: {
+      updateMany: jest.fn().mockResolvedValue({ count: 4 }),
+    },
+  } as unknown as PrismaService;
+  const service = new RemindersService(prisma);
+
+  await expect(service.markAllRead('user-1')).resolves.toEqual({ read: true, marked_count: 4 });
+  expect(prisma.notificationLog.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId: 'user-1', readAt: null },
+    data: { readAt: expect.any(Date) },
+  }));
 });

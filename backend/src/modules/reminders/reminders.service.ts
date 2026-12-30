@@ -50,25 +50,46 @@ export class RemindersService {
     return { timezone: 'America/Managua', generated_at: now.toISOString(), horizon_days: 90, items, count: items.length };
   }
 
-  async listNotifications(userId: string, limit = 50): Promise<Record<string, unknown>> {
+  async listNotifications(userId: string, limit = 50, cursor?: string): Promise<Record<string, unknown>> {
     const take = Math.max(1, Math.min(limit, 100));
-    const items = await this.prisma.notificationLog.findMany({
-      where: { userId },
-      include: {
-        reminder: {
-          select: {
-            title: true,
-            description: true,
-            vehicleDocumentId: true,
-            leadTimeDays: true,
+    if (cursor) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursor);
+      const cursorRecord = isUuid
+        ? await this.prisma.notificationLog.findFirst({ where: { id: cursor, userId }, select: { id: true } })
+        : null;
+      if (!cursorRecord) throw new BadRequestException({
+        code: 'NOTIFICATION_CURSOR_INVALID',
+        message: 'El cursor no pertenece a una notificación de tu cuenta.',
+        details: {},
+      });
+    }
+
+    const [rows, unreadCount] = await Promise.all([
+      this.prisma.notificationLog.findMany({
+        where: { userId },
+        include: {
+          reminder: {
+            select: {
+              title: true,
+              description: true,
+              vehicleDocumentId: true,
+              leadTimeDays: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-      take,
-    });
-    return { items: items.map((n) => ({
-      id: n.id, reminder_id: n.reminderId, channel: n.channel, status: n.status,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: take + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      }),
+      this.prisma.notificationLog.count({ where: { userId, readAt: null } }),
+    ]);
+    const hasMore = rows.length > take;
+    const page = hasMore ? rows.slice(0, take) : rows;
+    const items = page.map((n) => ({
+      id: n.id,
+      reminder_id: n.reminderId,
+      channel: n.channel,
+      status: n.status,
       notification_type: n.errorCode,
       ...(n.reminder ? {
         title: n.reminder.title,
@@ -92,8 +113,25 @@ export class RemindersService {
         body: 'La fecha límite de pago pasó. Revisa la orden con administración antes de continuar.',
         payment_id: n.providerMessageId?.replace(/^ad-payment:/, '') ?? null,
       } : {}),
-      read_at: n.readAt?.toISOString() ?? null, sent_at: n.sentAt?.toISOString() ?? null, created_at: n.createdAt.toISOString(),
-    })), count: items.length };
+      read_at: n.readAt?.toISOString() ?? null,
+      sent_at: n.sentAt?.toISOString() ?? null,
+      created_at: n.createdAt.toISOString(),
+    }));
+    return {
+      items,
+      count: items.length,
+      unread_count: unreadCount,
+      has_more: hasMore,
+      next_cursor: hasMore ? page[page.length - 1]?.id ?? null : null,
+    };
+  }
+
+  async markAllRead(userId: string): Promise<Record<string, unknown>> {
+    const result = await this.prisma.notificationLog.updateMany({
+      where: { userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { read: true, marked_count: result.count };
   }
 
   async markRead(userId: string, notificationId: string): Promise<Record<string, unknown>> {

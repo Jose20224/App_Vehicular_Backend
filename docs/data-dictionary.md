@@ -176,7 +176,7 @@ En la implementación puede normalizarse la metadata de cifrado en una estructur
 | `id` | `uuid` | PK; generado por servidor o cliente en la petición de registro. No se usa como entidad offline de negocio. |
 | `user_id` | `uuid` | FK `users.id`, obligatorio. |
 | `sync_device_id` | `uuid NULL` | FK lógica a `sync_devices.id`. |
-| `platform` | `varchar(16)` | `android`, `ios` u otra plataforma explícitamente soportada. |
+| `platform` | `varchar(16)` | `android`, `ios`, `web` u otra plataforma explícitamente soportada. |
 | `token_ciphertext` | `bytea` | Token FCM cifrado. |
 | `token_nonce` / `token_tag` | `bytea` | Nonce/tag GCM. |
 | `token_encrypted_dek` | `bytea` | Data key cifrada. |
