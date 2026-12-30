@@ -80,14 +80,14 @@ describe('StorageCleanupOutboxService', () => {
       data: Array<{ objectKey: string; isPrefix: boolean; reason: string }>;
       skipDuplicates: boolean;
     };
-    expect(first).toMatchObject({
-      data: [{ objectKey: `users/${USER_ID}`, isPrefix: true, reason: 'account_deletion' }],
-      skipDuplicates: true,
-    });
-    expect(second).toMatchObject({
-      data: [{ objectKey: `exports/${USER_ID}`, isPrefix: true, reason: 'account_deletion' }],
-      skipDuplicates: true,
-    });
+    expect(first.data[0]?.objectKey).toBe(`users/${USER_ID}`);
+    expect(first.data[0]?.isPrefix).toBe(true);
+    expect(first.data[0]?.reason).toBe('account_deletion');
+    expect(first.skipDuplicates).toBe(true);
+    expect(second.data[0]?.objectKey).toBe(`exports/${USER_ID}`);
+    expect(second.data[0]?.isPrefix).toBe(true);
+    expect(second.data[0]?.reason).toBe('account_deletion');
+    expect(second.skipDuplicates).toBe(true);
   });
 
   it('marca tareas completadas y devuelve las cuentas que pueden finalizarse', async () => {
