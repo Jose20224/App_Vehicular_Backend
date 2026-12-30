@@ -291,7 +291,7 @@ export class VehiclesService {
 
   async delete(userId: string, id: string): Promise<Record<string, unknown>> {
     const deletedAt = new Date();
-    const removed = await this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       const vehicle = await tx.vehicle.findFirst({
         where: { id, userId, deletedAt: null },
         select: { id: true, photoObjectKey: true, photoPendingObjectKey: true },

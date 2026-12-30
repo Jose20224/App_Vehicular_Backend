@@ -169,7 +169,7 @@ export class StorageCleanupOutboxService {
         });
         completed += 1;
         if (task.reason === 'account_deletion') accountDeletionUserIds.add(task.user_id);
-      } catch (error) {
+      } catch {
         const exponent = Math.min(Math.max(task.attempt_count - 1, 0), 8);
         const delayMs = Math.min(6 * 60 * 60 * 1000, 60_000 * (2 ** exponent));
         await this.prisma.storageCleanupTask.update({
