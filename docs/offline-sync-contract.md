@@ -129,3 +129,16 @@ Los catálogos se obtienen mediante los endpoints públicos/versionados y son de
 Una futura integración de inspección mecánica, talleres, grúas o contratación de servicios requiere una decisión separada de producto, contratos API, permisos, datos y privacidad. No se añade a los canales de sincronización ni al almacenamiento móvil sin ese diseño y aprobación.
 
 Este documento sustituye los contratos anteriores de sincronización en lo referente al producto móvil vigente. Los diseños de asistencia y directorio anteriores se conservan solo como material histórico y no autorizan su implementación en la app actual.
+
+
+## 12. Retención y mantenimiento del servidor
+
+Los siguientes plazos se aplican en PostgreSQL y no requieren acción del cliente móvil:
+
+- Los tokens de bootstrap vencidos se eliminan cuando `sync_bootstraps.expires_at <= now()`.
+- Los resultados idempotentes de `processed_mutations` se conservan durante 180 días. Los reintentos después de ese plazo ya no tienen garantía de reproducir el resultado histórico; el cliente debe tratar un reintento antiguo como una operación nueva potencial y evitar reutilizar `mutation_id`.
+- Los objetos de Storage de subidas sin confirmar se ponen en cola después del TTL de subida más cinco minutos; su borrado se reintenta de forma durable.
+- Los tombstones de documentos/vehículos anteriores al outbox son reconciliados mientras todavía conserven keys de Storage.
+- Las tareas del outbox completadas se purgan después de 90 días. Las tareas pendientes/fallidas no se purgan por antigüedad.
+
+El worker BullMQ programa una ejecución cada cinco minutos y otra al arrancar. En infraestructura que suspenda el proceso, el intervalo es orientativo: el trabajo permanece persistido en PostgreSQL y se reanuda al activar el servicio.

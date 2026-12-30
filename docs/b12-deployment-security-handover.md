@@ -2,7 +2,7 @@
 
 ## Estado de seguridad
 
-- Se aplican cabeceras Helmet: CSP, `X-Content-Type-Options`, protección contra framing, referrer policy y otras cabeceras seguras. El proxy de borde debe terminar TLS y publicar HSTS; la API no confía en `X-Forwarded-*` por defecto.
+- Se aplican cabeceras Helmet: CSP, `X-Content-Type-Options`, protección contra framing, referrer policy y otras cabeceras seguras. El proxy de borde debe terminar TLS y publicar HSTS. `TRUST_PROXY_HOPS` controla explícitamente los saltos confiables de `X-Forwarded-*`: el valor local predeterminado es `0`; el Blueprint Render usa `1` detrás de su proxy.
 - La API mantiene CORS por allowlist, DTOs con whitelist estricta, roles y propiedad por consulta. PostgreSQL usa `app_runtime` para la API y `app_migrator` solo para migraciones. Runtime no tiene `DELETE`, DDL ni secuencias globales; la migración B10 concede únicamente `USAGE` sobre la secuencia de facturas que necesita.
 - No se registran bodies, query strings, tokens de enlaces de acción, teléfonos ni errores/stack traces en logs de aplicación. `request_id` se devuelve como `X-Request-Id`, aparece en logs y se adjunta a errores Sentry. Sentry no captura PII, cuerpos, headers, query strings, datos SQL ni argumentos de cola; configura `SENTRY_DSN` para activarlo. Sin DSN, la aplicación sigue funcionando sin enviar telemetría.
 - El repositorio usa `npm ci` y conserva `package-lock.json`. La auditoría de npm al 17-11-2026 reportó 38 avisos **moderados**, 0 altos y 0 críticos en el árbol completo. CI bloquea hallazgos altos/críticos (`npm audit --audit-level=high`). El reporte incluye dependencias de desarrollo; revisar los moderados en cada actualización.
@@ -85,3 +85,31 @@ El conductor sincroniza únicamente dominios B1–B5S. B6–B11 (directorio, asi
 - El entorno de trabajo no dispone de `docker` ni `k6`; no es posible validar p95, ejecutar Testcontainers ni completar restauración real aquí.
 - La compilación actual arrastra 71 errores preexistentes en otros módulos del backend. Ejecutar CI en el entorno de desarrollo actualizado y cerrar esos fallos antes de etiquetar una release.
 - La salida OpenAPI tipada se genera contra la instancia en ejecución; en este entorno no pudo materializarse porque la API depende de PostgreSQL/Redis no disponibles.
+
+
+## Render Blueprint — configuración de producción
+
+El Blueprint `render.yaml` de esta rama define la API como producción, no como entorno de desarrollo:
+
+- `NODE_ENV=production`, `DATABASE_SSL_MODE=verify-full`, `OTP_MODE=twilio`, `FCM_MODE=firebase`, `ASSISTANCE_NOTIFICATION_MODE=twilio` y `EMAIL_MODE=smtp`.
+- No define `OTP_MOCK_CODE` ni deja OTP/FCM en modo mock.
+- `TRUST_PROXY_HOPS=1` hace que Express utilice la IP del cliente a través del proxy de Render para el rate limit; no se activa `trust proxy=true` ni se confía en una cadena arbitraria.
+- El Redis interno de Render puede exponer una URL privada `redis://red-...`. La excepción de TLS en el validador solo acepta ese patrón cuando `RENDER=true`; Redis externo en producción sigue requiriendo `rediss://`.
+- Twilio, Firebase, SMTP, la URL pública y el token opcional de GitHub se configuran como variables/secretos fuera del repositorio (`sync: false`). Antes de sincronizar el Blueprint, introducir los valores reales en Render. No copiar secretos al YAML ni al chat.
+- `PUBLIC_API_BASE_URL` debe ser la URL HTTPS pública de esta API; `PUBLIC_APP_URL` debe ser la URL HTTPS usada para los enlaces de verificación y recuperación.
+- `GITHUB_RELEASES_TOKEN` es opcional, de solo lectura, y reduce la dependencia del límite anónimo de la API de GitHub.
+
+**Limitación del plan Free:** Render Free bloquea SMTP saliente en los puertos 25, 465 y 587. Por tanto, `EMAIL_MODE=smtp` con Gmail STARTTLS (587) no podrá entregar correos desde un Web Service Free. El envío real requiere un servicio Render de pago o sustituir SMTP por un proveedor HTTPS en una fase separada. No considerar la verificación por correo operativa en Free hasta resolverlo.
+
+## Outbox de Storage y mantenimiento
+
+La migración `20261230140000_durable_storage_cleanup_and_maintenance` crea `storage_cleanup_tasks` y añade `vehicles.photo_pending_url_issued_at`.
+
+- Las operaciones de sustitución/borrado de documentos y fotos ponen en cola el borrado de la key anterior dentro de la misma transacción que cambia el puntero en PostgreSQL.
+- Las subidas pendientes sin confirmación se consideran abandonadas después del TTL de la URL firmada más cinco minutos.
+- El worker reclama tareas con `FOR UPDATE SKIP LOCKED`, registra el estado y reintenta con backoff exponencial, hasta seis horas. El último error se guarda como código genérico; no persiste la respuesta del proveedor.
+- El borrado de cuenta encola los prefijos privados `users/{userId}` y `exports/{userId}`. La identidad solo pasa a `deleted` después de que el outbox confirme ambos prefijos; mientras tanto permanece `deletion_pending` y las sesiones ya están revocadas.
+- El worker purga `sync_bootstraps` cuando `expires_at` vence, los resultados idempotentes de `processed_mutations` con más de 180 días y las tareas completadas del outbox con más de 90 días. Todas las purgas se limitan por lotes.
+- La cola BullMQ agenda una ejecución cada cinco minutos y otra al iniciar el proceso. El outbox es durable en PostgreSQL, por lo que una caída o reinicio no pierde trabajo pendiente.
+
+**Limitación del plan Free:** un Web Service puede entrar en suspensión cuando no recibe tráfico. El scheduler de BullMQ en el mismo proceso no se ejecuta mientras la instancia está dormida; al despertar se dispara una ejecución de arranque y se reanuda el backlog. La periodicidad estricta requiere un worker/cron que permanezca activo o un servicio de cron separado. No se añadió un recurso de pago automáticamente.
