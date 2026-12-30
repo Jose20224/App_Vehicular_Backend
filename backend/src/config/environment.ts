@@ -255,6 +255,8 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     errors.push('SMTP_SECURE solo acepta true o false.');
   }
   const smtpSecure = smtpSecureRaw ? smtpSecureRaw === 'true' : smtpPort === 465;
+  if (smtpPort === 465 && !smtpSecure) errors.push('SMTP_PORT=465 exige SMTP_SECURE=true.');
+  if (smtpPort === 587 && smtpSecure) errors.push('SMTP_PORT=587 exige SMTP_SECURE=false para usar STARTTLS.');
   const smtpUser = normalizedSource.SMTP_USER?.trim().toLowerCase() || undefined;
   const smtpAppPassword = normalizedSource.SMTP_APP_PASSWORD?.replace(/\s+/g, '') || undefined;
   const publicAppUrl = normalizedSource.PUBLIC_APP_URL?.trim() || 'http://localhost:5173';

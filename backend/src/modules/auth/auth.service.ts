@@ -647,7 +647,7 @@ export class AuthService {
         from: { name: 'Registro Vehicular', address: smtpUser },
         to,
         subject,
-        text: `${title}\\n\\n${description}\\n\\n${buttonLabel}: ${link}\\n\\nSi no solicitaste esta operación, ignora este mensaje.`,
+        text: `${title}\n\n${description}\n\n${buttonLabel}: ${link}\n\nSi no solicitaste esta operación, ignora este mensaje.`,
         html: `<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;color:#182230;line-height:1.5"><h1>${safeTitle}</h1><p>${safeDescription}</p><p><a href="${safeLink}" style="display:inline-block;padding:12px 18px;background:#e87524;color:#fff;text-decoration:none;border-radius:8px">${safeLabel}</a></p><p>Si no solicitaste esta operación, puedes ignorar este mensaje.</p></body></html>`,
       });
       return undefined;
