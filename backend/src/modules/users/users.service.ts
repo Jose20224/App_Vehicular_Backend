@@ -192,7 +192,7 @@ export class UsersService {
   }
 
   async exportMe(userId: string): Promise<Record<string, unknown>> {
-    const [profile, consents, devices, emergencyContacts] = await Promise.all([
+    const [profile, consents, devices, emergencyContacts, vehicles, documents, policies, notificationPreferences] = await Promise.all([
       this.getMe(userId),
       this.prisma.consentLog.findMany({
         where: { userId },
@@ -236,6 +236,48 @@ export class UsersService {
         select: { id: true, name: true, relationshipLabel: true, isPrimary: true, phoneCiphertext: true, phoneNonce: true,
           phoneTag: true, phoneEncryptedDek: true, phoneKeyVersion: true, phoneAadVersion: true, createdAt: true },
       }),
+      this.prisma.vehicle.findMany({
+        where: { userId, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, brandLabel: true, modelLabel: true, modelYear: true, vehicleType: true,
+          nickname: true, color: true, mileageKm: true, photoStatus: true,
+          plateCiphertext: true, plateNonce: true, plateTag: true, plateEncryptedDek: true, plateKeyVersion: true, plateAadVersion: true,
+          vinCiphertext: true, vinNonce: true, vinTag: true, vinEncryptedDek: true, vinKeyVersion: true, vinAadVersion: true,
+          createdAt: true, updatedAt: true,
+        },
+      }),
+      this.prisma.vehicleDocument.findMany({
+        where: { userId, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, vehicleId: true, documentType: true, title: true, issuerName: true,
+          validFrom: true, validUntil: true, fileStatus: true, originalFileName: true,
+          mimeType: true, fileSizeBytes: true, createdAt: true, updatedAt: true,
+        },
+      }),
+      this.prisma.insurancePolicy.findMany({
+        where: { userId, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, vehicleId: true, insurerId: true, otherInsurerName: true,
+          policyNumberCiphertext: true, policyNumberNonce: true, policyNumberTag: true,
+          policyNumberEncryptedDek: true, policyNumberKeyVersion: true, policyNumberAadVersion: true,
+          validFrom: true, validUntil: true, deductible: true, premium: true, currency: true,
+          claimsPhoneCiphertext: true, claimsPhoneNonce: true, claimsPhoneTag: true,
+          claimsPhoneEncryptedDek: true, claimsPhoneKeyVersion: true, claimsPhoneAadVersion: true,
+          status: true, previousPolicyId: true, archivedAt: true, createdAt: true, updatedAt: true,
+        },
+      }),
+      this.prisma.notificationPreference.findMany({
+        where: { userId, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, category: true, enabledOffsets: true, preferredTime: true,
+          pushEnabled: true, localEnabled: true, inAppEnabled: true, timezone: true,
+          createdAt: true, updatedAt: true,
+        },
+      }),
     ]);
     const exportedConsents = await Promise.all(consents.map(async (consent) => ({
       id: consent.id,
@@ -272,11 +314,97 @@ export class UsersService {
         : null,
       created_at: contact.createdAt,
     })));
+    const exportedVehicles = await Promise.all(vehicles.map(async (vehicle) => ({
+      id: vehicle.id,
+      plate: await this.crypto.decrypt({
+        ciphertext: Buffer.from(vehicle.plateCiphertext), nonce: Buffer.from(vehicle.plateNonce),
+        tag: Buffer.from(vehicle.plateTag), encryptedDek: Buffer.from(vehicle.plateEncryptedDek),
+        keyVersion: vehicle.plateKeyVersion, aadVersion: vehicle.plateAadVersion ?? 1,
+      }, 'vehicles.plate', (vehicle.plateAadVersion ?? 1) >= 2 ? { userId, recordId: vehicle.id } : undefined),
+      vin: vehicle.vinCiphertext && vehicle.vinNonce && vehicle.vinTag && vehicle.vinEncryptedDek && vehicle.vinKeyVersion
+        ? await this.crypto.decrypt({
+            ciphertext: Buffer.from(vehicle.vinCiphertext), nonce: Buffer.from(vehicle.vinNonce),
+            tag: Buffer.from(vehicle.vinTag), encryptedDek: Buffer.from(vehicle.vinEncryptedDek),
+            keyVersion: vehicle.vinKeyVersion, aadVersion: vehicle.vinAadVersion ?? 1,
+          }, 'vehicles.vin', (vehicle.vinAadVersion ?? 1) >= 2 ? { userId, recordId: vehicle.id } : undefined)
+        : null,
+      brand: vehicle.brandLabel,
+      model: vehicle.modelLabel,
+      model_year: vehicle.modelYear,
+      vehicle_type: vehicle.vehicleType,
+      alias: vehicle.nickname,
+      color: vehicle.color,
+      mileage_km: vehicle.mileageKm,
+      photo_status: vehicle.photoStatus,
+      created_at: vehicle.createdAt,
+      updated_at: vehicle.updatedAt,
+    })));
+    const exportedDocuments = documents.map((doc) => ({
+      id: doc.id,
+      vehicle_id: doc.vehicleId,
+      document_type: doc.documentType,
+      title: doc.title,
+      issuer_name: doc.issuerName,
+      valid_from: doc.validFrom?.toISOString().slice(0, 10) ?? null,
+      valid_until: doc.validUntil?.toISOString().slice(0, 10) ?? null,
+      file_status: doc.fileStatus,
+      original_file_name: doc.originalFileName,
+      mime_type: doc.mimeType,
+      file_size_bytes: doc.fileSizeBytes?.toString() ?? null,
+      created_at: doc.createdAt,
+      updated_at: doc.updatedAt,
+    }));
+    const exportedPolicies = await Promise.all(policies.map(async (policy) => ({
+      id: policy.id,
+      vehicle_id: policy.vehicleId,
+      insurer_id: policy.insurerId,
+      other_insurer_name: policy.otherInsurerName,
+      policy_number: await this.crypto.decrypt({
+        ciphertext: Buffer.from(policy.policyNumberCiphertext), nonce: Buffer.from(policy.policyNumberNonce),
+        tag: Buffer.from(policy.policyNumberTag), encryptedDek: Buffer.from(policy.policyNumberEncryptedDek),
+        keyVersion: policy.policyNumberKeyVersion, aadVersion: policy.policyNumberAadVersion ?? 2,
+      }, 'insurance_policies.policy_number', (policy.policyNumberAadVersion ?? 2) >= 2 ? { userId, recordId: policy.id } : undefined),
+      claims_phone: policy.claimsPhoneCiphertext && policy.claimsPhoneNonce && policy.claimsPhoneTag && policy.claimsPhoneEncryptedDek && policy.claimsPhoneKeyVersion
+        ? await this.crypto.decrypt({
+            ciphertext: Buffer.from(policy.claimsPhoneCiphertext), nonce: Buffer.from(policy.claimsPhoneNonce),
+            tag: Buffer.from(policy.claimsPhoneTag), encryptedDek: Buffer.from(policy.claimsPhoneEncryptedDek),
+            keyVersion: policy.claimsPhoneKeyVersion, aadVersion: policy.claimsPhoneAadVersion ?? 2,
+          }, 'insurance_policies.claims_phone', (policy.claimsPhoneAadVersion ?? 2) >= 2 ? { userId, recordId: policy.id } : undefined)
+        : null,
+      valid_from: policy.validFrom.toISOString().slice(0, 10),
+      valid_until: policy.validUntil.toISOString().slice(0, 10),
+      deductible: policy.deductible?.toString() ?? null,
+      premium: policy.premium?.toString() ?? null,
+      currency: policy.currency,
+      status: policy.status,
+      previous_policy_id: policy.previousPolicyId,
+      archived_at: policy.archivedAt,
+      created_at: policy.createdAt,
+      updated_at: policy.updatedAt,
+    })));
     return {
       format_version: '1.0',
       exported_at: new Date().toISOString(),
-      included_domains: ['identity', 'consent', 'devices', 'emergency_contacts'],
-      data: { profile, consents: exportedConsents, devices, emergency_contacts: exportedEmergencyContacts },
+      included_domains: [
+        'identity',
+        'consent',
+        'devices',
+        'emergency_contacts',
+        'vehicles',
+        'documents',
+        'policies',
+        'notification_preferences',
+      ],
+      data: {
+        profile,
+        consents: exportedConsents,
+        devices,
+        emergency_contacts: exportedEmergencyContacts,
+        vehicles: exportedVehicles,
+        documents: exportedDocuments,
+        policies: exportedPolicies,
+        notification_preferences: notificationPreferences,
+      },
     };
   }
 
@@ -342,6 +470,18 @@ export class UsersService {
           updatedAt: now,
         },
       });
+      await tx.vehicleDocument.updateMany({
+        where: { userId, deletedAt: null },
+        data: { deletedAt: now, updatedAt: now },
+      });
+      await tx.insurancePolicy.updateMany({
+        where: { userId, deletedAt: null },
+        data: { deletedAt: now, updatedAt: now },
+      });
+      await tx.vehicle.updateMany({
+        where: { userId, deletedAt: null },
+        data: { deletedAt: now, updatedAt: now },
+      });
       await tx.emergencyContact.updateMany({
         where: { userId, deletedAt: null },
         data: {
@@ -377,6 +517,8 @@ export class UsersService {
           status: 'deleted',
           deletedAt: now,
           updatedAt: now,
+          passwordHash: null,
+          emailVerifiedAt: null,
           phoneCiphertext: null,
           phoneNonce: null,
           phoneTag: null,

@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, getTokens, onSessionExpired, setTokens, uploadDocument } from './api';
+import {
+  api,
+  ApiError,
+  deviceId,
+  getTokens,
+  onSessionExpired,
+  resetDeviceId,
+  setTokens,
+  uploadDocument,
+} from './api';
 const token = { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 900 };
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -91,6 +100,13 @@ describe('API session and errors', () => {
     vi.stubGlobal('fetch', fetch);
     await expect(api('/vehicles', { method: 'POST', body: {} })).rejects.toBeInstanceOf(ApiError);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+  it('rotates deviceId after resetDeviceId', () => {
+    const first = deviceId();
+    expect(deviceId()).toBe(first);
+    resetDeviceId();
+    const second = deviceId();
+    expect(second).not.toBe(first);
   });
 });
 describe('signed document upload', () => {

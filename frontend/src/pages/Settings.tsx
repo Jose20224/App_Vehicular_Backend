@@ -202,20 +202,27 @@ function Notifications() {
               </div>
               <p>{n.description || n.body || 'Consulta tus fechas y documentos.'}</p>
               <small>{new Date(n.created_at).toLocaleString('es-NI')}</small>
-              {!n.read_at && (
-                <button
-                  className="text-button"
-                  disabled={action.pending}
-                  onClick={() =>
-                    void action.run(async () => {
-                      await api(`/notifications/${n.id}/read`, { method: 'PATCH' });
-                      await cache.invalidateQueries({ queryKey: ['api'] });
-                    })
-                  }
-                >
-                  Marcar como leída
-                </button>
-              )}
+              <div className="row">
+                {n.document_id && (
+                  <Link className="text-button" to={`/documentos/${n.document_id}`}>
+                    Ver documento
+                  </Link>
+                )}
+                {!n.read_at && (
+                  <button
+                    className="text-button"
+                    disabled={action.pending}
+                    onClick={() =>
+                      void action.run(async () => {
+                        await api(`/notifications/${n.id}/read`, { method: 'PATCH' });
+                        await cache.invalidateQueries({ queryKey: ['api'] });
+                      })
+                    }
+                  >
+                    Marcar como leída
+                  </button>
+                )}
+              </div>
             </article>
           ))}
         </div>

@@ -52,10 +52,31 @@ export class RemindersService {
 
   async listNotifications(userId: string, limit = 50): Promise<Record<string, unknown>> {
     const take = Math.max(1, Math.min(limit, 100));
-    const items = await this.prisma.notificationLog.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take });
+    const items = await this.prisma.notificationLog.findMany({
+      where: { userId },
+      include: {
+        reminder: {
+          select: {
+            title: true,
+            description: true,
+            vehicleDocumentId: true,
+            leadTimeDays: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
     return { items: items.map((n) => ({
       id: n.id, reminder_id: n.reminderId, channel: n.channel, status: n.status,
       notification_type: n.errorCode,
+      ...(n.reminder ? {
+        title: n.reminder.title,
+        body: n.reminder.description ?? n.reminder.title,
+        description: n.reminder.description,
+        document_id: n.reminder.vehicleDocumentId,
+        lead_time_days: n.reminder.leadTimeDays,
+      } : {}),
       ...(n.errorCode === 'AD_CAMPAIGN_EXPIRING_7_DAYS' ? {
         title: 'Tu campaña publicitaria vence pronto',
         body: 'A tu campaña le quedan siete días o menos. Revisa su fecha de finalización para renovarla.',

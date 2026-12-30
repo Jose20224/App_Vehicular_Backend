@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, getTokens, onSessionExpired, setTokens } from './api';
+import { api, getTokens, onSessionExpired, resetDeviceId, setTokens } from './api';
 import type { Profile, Tokens } from './models';
 
 interface Session {
@@ -17,6 +17,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   function purge() {
     setTokens(null);
     setUser(null);
+    resetDeviceId();
     void queries.cancelQueries();
     queries.clear();
   }

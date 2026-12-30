@@ -58,3 +58,54 @@ it('GET schedule devuelve solo offsets activos dentro del horizonte local', asyn
   expect(result).toMatchObject({ timezone: 'America/Managua', horizon_days: 90, count: 1 });
   expect((result.items as Array<{ id: string }>).map((item) => item.id)).toEqual(['r7']);
 });
+
+it('GET notifications devuelve título, cuerpo y document_id de recordatorios de documentos', async () => {
+  const createdAt = new Date('2026-11-05T15:00:00.000Z');
+  const prisma = {
+    notificationLog: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'notif-1',
+          reminderId: 'rem-1',
+          channel: 'in_app',
+          status: 'sent',
+          errorCode: null,
+          providerMessageId: null,
+          readAt: null,
+          sentAt: createdAt,
+          createdAt,
+          reminder: {
+            title: 'Tu seguro del Mi moto vence en 7 días.',
+            description: 'Tu seguro del Mi moto vence en 7 días. Revisa los detalles para renovarlo a tiempo.',
+            vehicleDocumentId: 'doc-1',
+            leadTimeDays: 7,
+          },
+        },
+      ]),
+    },
+  } as unknown as PrismaService;
+  const service = new RemindersService(prisma);
+
+  const result = await service.listNotifications('user-1', 20);
+
+  expect(result).toEqual({
+    count: 1,
+    items: [
+      {
+        id: 'notif-1',
+        reminder_id: 'rem-1',
+        channel: 'in_app',
+        status: 'sent',
+        notification_type: null,
+        title: 'Tu seguro del Mi moto vence en 7 días.',
+        body: 'Tu seguro del Mi moto vence en 7 días. Revisa los detalles para renovarlo a tiempo.',
+        description: 'Tu seguro del Mi moto vence en 7 días. Revisa los detalles para renovarlo a tiempo.',
+        document_id: 'doc-1',
+        lead_time_days: 7,
+        read_at: null,
+        sent_at: '2026-11-05T15:00:00.000Z',
+        created_at: '2026-11-05T15:00:00.000Z',
+      },
+    ],
+  });
+});
