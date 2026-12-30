@@ -29,28 +29,62 @@ describe('EmergencyService', () => {
     expect(tx.emergencyContact.create).not.toHaveBeenCalled();
   });
 
-  it('devuelve un mensaje de WhatsApp con mapa, referencia, vehículo y teléfono de la cuenta', async () => {
+  it('lista los contactos propios y descifra el teléfono solo para su propietario', async () => {
+    const createdAt = new Date('2026-12-20T10:00:00.000Z');
+    const updatedAt = new Date('2026-12-21T10:00:00.000Z');
+    const encryptedPhone = {
+      phoneCiphertext: Buffer.from('cipher'),
+      phoneNonce: Buffer.alloc(12),
+      phoneTag: Buffer.alloc(16),
+      phoneEncryptedDek: Buffer.from('dek'),
+      phoneKeyVersion: 'local-v1',
+      phoneAadVersion: 2,
+    };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({
-        id: userId, displayName: 'Ana Pérez', phoneCiphertext: Buffer.from('cipher'),
-        phoneNonce: Buffer.alloc(12), phoneTag: Buffer.alloc(16), phoneEncryptedDek: Buffer.from('dek'), phoneKeyVersion: 'local-v1',
-      }) },
-      vehicle: { findFirst: jest.fn().mockResolvedValue({
-        id: 'vehicle-1', nickname: 'Mi moto', brandLabel: 'Yamaha', modelLabel: 'FZ', modelYear: 2022, vehicleType: 'motorcycle',
-      }) },
+      emergencyContact: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: contactId,
+          userId,
+          name: 'Ana Pérez',
+          relationshipLabel: 'Familiar',
+          isPrimary: true,
+          ...encryptedPhone,
+          createdAt,
+          updatedAt,
+          deletedAt: null,
+          syncVersion: 12n,
+        }]),
+      },
     } as unknown as PrismaService;
-    const crypto = { decrypt: jest.fn().mockResolvedValue('+50588881234') } as unknown as FieldCryptoService;
+    const crypto = {
+      decrypt: jest.fn().mockResolvedValue('+50588881234'),
+    } as unknown as FieldCryptoService;
     const service = new EmergencyService(prisma, crypto);
-    const result = await service.createShareMessage({ id: userId, role: 'user', device_id: 'device-1' }, {
-      vehicle_id: 'vehicle-1', latitude: 12.136389, longitude: -86.251389,
-      reference: 'Frente al parque, una cuadra al sur',
-    });
 
-    expect(result.map_url).toContain('12.136389,-86.251389');
-    expect(result.message).toContain(String(result.map_url));
-    expect(result.message).toContain('Frente al parque, una cuadra al sur');
-    expect(result.message).toContain('+50588881234');
-    expect(result.message).toContain('Yamaha FZ');
-    expect(result.whatsapp_url).toContain('https://wa.me/?text=');
+    const result = await service.listContacts(userId);
+
+    expect(prisma.emergencyContact.findMany).toHaveBeenCalledWith({
+      where: { userId, deletedAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(crypto.decrypt).toHaveBeenCalledWith({
+      ciphertext: encryptedPhone.phoneCiphertext,
+      nonce: encryptedPhone.phoneNonce,
+      tag: encryptedPhone.phoneTag,
+      encryptedDek: encryptedPhone.phoneEncryptedDek,
+      keyVersion: encryptedPhone.phoneKeyVersion,
+      aadVersion: 2,
+    }, 'emergency_contacts.phone', { userId, recordId: contactId });
+    expect(result).toEqual([{
+      id: contactId,
+      name: 'Ana Pérez',
+      relationship_label: 'Familiar',
+      phone_e164: '+50588881234',
+      is_primary: true,
+      created_at: createdAt,
+      updated_at: updatedAt,
+      deleted_at: null,
+      sync_version: '12',
+    }]);
   });
 });
