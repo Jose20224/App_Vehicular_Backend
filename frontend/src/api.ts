@@ -140,7 +140,20 @@ async function uploadSignedFile(
   if (!Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
     headers['Content-Type'] = contentType;
   }
-  const response = await fetch(url, { method: 'PUT', headers, body: file });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: file,
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error('La subida tardó demasiado. Comprueba tu conexión y vuelve a intentarlo.');
+    }
+    throw error;
+  }
   if (!response.ok) throw new Error('No se pudo subir el archivo.');
 }
 

@@ -88,8 +88,10 @@ export function Login() {
 
   if (session.user) return <Navigate to="/inicio" replace />;
 
-  const getPlatform = () =>
-    Capacitor.getPlatform() === 'ios' ? 'ios' : import.meta.env.VITE_PLATFORM || 'android';
+  const getPlatform = (): 'android' | 'ios' | 'web' => {
+    const platform = Capacitor.getPlatform();
+    return platform === 'android' || platform === 'ios' ? platform : 'web';
+  };
 
   const getConsentPayload = () => ({
     accepted: consent,
