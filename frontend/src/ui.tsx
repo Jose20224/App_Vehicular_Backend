@@ -204,13 +204,15 @@ export function Row({
 }
 export function Submit({
   pending,
+  disabled = false,
   children = 'Guardar',
 }: {
   pending: boolean;
+  disabled?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <button type="submit" className="button full" disabled={pending}>
+    <button type="submit" className="button full" disabled={pending || disabled}>
       {pending ? (
         <>
           <LoaderCircle size={18} className="spin" />
