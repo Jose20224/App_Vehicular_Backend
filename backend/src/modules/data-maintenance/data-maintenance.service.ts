@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
+import { AppConfigService } from '../../config/config.module';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageCleanupOutboxService } from '../../security/storage-cleanup-outbox.service';
 import { UsersService } from '../users/users.service';
@@ -16,6 +17,7 @@ export class DataMaintenanceService {
     private readonly prisma: PrismaService,
     private readonly cleanupOutbox: StorageCleanupOutboxService,
     private readonly users: UsersService,
+    private readonly config: AppConfigService,
   ) {}
 
   async run(): Promise<Record<string, number>> {
@@ -297,16 +299,6 @@ export class DataMaintenanceService {
   }
 
   private configuredUploadTtlMs(): number {
-    return this.uploadTtlSeconds() * 1000;
-  }
-
-  private uploadTtlSeconds(): number {
-    return this.prismaConfigUploadTtlSeconds ?? 7200;
-  }
-
-  private get prismaConfigUploadTtlSeconds(): number | undefined {
-    // Config is injected via the storage outbox; keep maintenance conservative
-    // when no explicit TTL value is available to this service.
-    return undefined;
+    return this.config.value.supabaseStorageUploadTtlSeconds * 1000;
   }
 }

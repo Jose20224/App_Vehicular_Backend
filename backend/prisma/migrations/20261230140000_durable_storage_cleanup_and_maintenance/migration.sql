@@ -55,6 +55,7 @@ CREATE POLICY storage_cleanup_tasks_backend_access
   ON public.storage_cleanup_tasks FOR ALL TO app_runtime
   USING (true) WITH CHECK (true);
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.storage_cleanup_tasks TO app_runtime;
+GRANT DELETE ON public.processed_mutations TO app_runtime;
 COMMENT ON TABLE public.storage_cleanup_tasks IS
   'Outbox durable para borrado idempotente de objetos/prefijos en Supabase Storage. Las tareas fallidas se reintentan con backoff.';
 COMMIT;
