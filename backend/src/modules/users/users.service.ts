@@ -57,6 +57,7 @@ export class UsersService {
       role: user.role,
       status: user.status,
       phone_verified_at: user.phoneVerifiedAt,
+      email_verified_at: user.emailVerifiedAt,
       created_at: user.createdAt,
       updated_at: user.updatedAt,
     };
@@ -89,6 +90,77 @@ export class UsersService {
       throw error;
     }
     return this.getMe(userId);
+  }
+
+  async listDevices(userId: string, currentDeviceId: string): Promise<Record<string, unknown>> {
+    const rows = await this.prisma.syncDevice.findMany({
+      where: { userId, revokedAt: null, deletedAt: null },
+      orderBy: [{ lastSeenAt: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        platform: true,
+        deviceLabel: true,
+        clientVersion: true,
+        lastSeenAt: true,
+        createdAt: true,
+      },
+    });
+    const items = rows.map((device) => ({
+      id: device.id,
+      platform: device.platform,
+      device_label: device.deviceLabel,
+      client_version: device.clientVersion,
+      last_seen_at: device.lastSeenAt,
+      created_at: device.createdAt,
+      is_current: device.id === currentDeviceId,
+    }));
+    return { items, count: items.length };
+  }
+
+  async revokeDevice(userId: string, deviceId: string, currentDeviceId: string): Promise<Record<string, unknown>> {
+    const now = new Date();
+    const revoked = await this.prisma.$transaction(async (tx) => {
+      const device = await tx.syncDevice.findFirst({
+        where: { id: deviceId, userId, revokedAt: null, deletedAt: null },
+        select: { id: true },
+      });
+      if (!device) return false;
+
+      const updated = await tx.syncDevice.updateMany({
+        where: { id: deviceId, userId, revokedAt: null, deletedAt: null },
+        data: { revokedAt: now, updatedAt: now },
+      });
+      if (updated.count !== 1) return false;
+
+      await tx.refreshToken.updateMany({
+        where: { userId, deviceId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.deviceToken.updateMany({
+        where: { userId, syncDeviceId: deviceId, status: 'active' },
+        data: {
+          status: 'revoked',
+          tokenCiphertext: null,
+          tokenNonce: null,
+          tokenTag: null,
+          tokenEncryptedDek: null,
+          tokenKeyVersion: null,
+          tokenAadVersion: null,
+          tokenHash: null,
+          tokenHmacKeyVersion: null,
+          revokedAt: now,
+          updatedAt: now,
+        },
+      });
+      return true;
+    });
+
+    if (!revoked) throw new NotFoundException({
+      code: 'DEVICE_NOT_FOUND',
+      message: 'No se encontró un dispositivo activo de esta cuenta.',
+      details: {},
+    });
+    return { device_id: deviceId, revoked: true, is_current: deviceId === currentDeviceId };
   }
 
   async registerDevice(user: AuthenticatedUser, dto: RegisterDeviceDto): Promise<Record<string, unknown>> {

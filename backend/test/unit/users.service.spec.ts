@@ -71,6 +71,60 @@ describe('UsersService — perfil y eliminación B1', () => {
     }));
   });
 
+  it('lista únicamente dispositivos activos e identifica el dispositivo actual', async () => {
+    const prisma = {
+      syncDevice: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'device-current',
+            platform: 'web',
+            deviceLabel: 'Chrome',
+            clientVersion: '0.1.2',
+            lastSeenAt: new Date('2026-12-30T10:00:00Z'),
+            createdAt: new Date('2026-12-20T10:00:00Z'),
+          },
+        ]),
+      },
+    } as unknown as PrismaService;
+    const service = new UsersService(prisma, {} as FieldCryptoService, {} as AccountStorageCleanupService);
+
+    const result = await service.listDevices('user-1', 'device-current');
+
+    expect(result).toMatchObject({
+      count: 1,
+      items: [{ id: 'device-current', platform: 'web', is_current: true, device_label: 'Chrome' }],
+    });
+    expect(prisma.syncDevice.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', revokedAt: null, deletedAt: null },
+    }));
+  });
+
+  it('revoca refresh tokens y credenciales FCM al retirar un dispositivo', async () => {
+    const tx = {
+      syncDevice: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'device-old' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      deviceToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
+    } as unknown as PrismaService;
+    const service = new UsersService(prisma, {} as FieldCryptoService, {} as AccountStorageCleanupService);
+
+    const result = await service.revokeDevice('user-1', 'device-old', 'device-current');
+
+    expect(result).toEqual({ device_id: 'device-old', revoked: true, is_current: false });
+    expect(tx.refreshToken.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', deviceId: 'device-old', revokedAt: null },
+    }));
+    expect(tx.deviceToken.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', syncDeviceId: 'device-old', status: 'active' },
+      data: expect.objectContaining({ status: 'revoked', tokenCiphertext: null, tokenHash: null }),
+    }));
+  });
+
   it('elimina la identidad, revoca sesiones/dispositivos y devuelve el código de purga local', async () => {
     const tx = {
       refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },

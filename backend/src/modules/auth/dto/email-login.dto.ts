@@ -67,9 +67,9 @@ export class RegisterEmailDto {
   })
   device_id!: string;
 
-  @ApiProperty({ enum: ['android', 'ios'], example: 'android' })
-  @IsIn(['android', 'ios'], { message: 'platform debe ser android o ios.' })
-  platform!: 'android' | 'ios';
+  @ApiProperty({ enum: ['android', 'ios', 'web'], example: 'android' })
+  @IsIn(['android', 'ios', 'web'], { message: 'platform debe ser android, ios o web.' })
+  platform!: 'android' | 'ios' | 'web';
 
   @ApiPropertyOptional({ example: '1.0.0' })
   @IsOptional()
@@ -101,9 +101,9 @@ export class LoginEmailDto {
   })
   device_id!: string;
 
-  @ApiProperty({ enum: ['android', 'ios'], example: 'android' })
-  @IsIn(['android', 'ios'], { message: 'platform debe ser android o ios.' })
-  platform!: 'android' | 'ios';
+  @ApiProperty({ enum: ['android', 'ios', 'web'], example: 'android' })
+  @IsIn(['android', 'ios', 'web'], { message: 'platform debe ser android, ios o web.' })
+  platform!: 'android' | 'ios' | 'web';
 
   @ApiPropertyOptional({ example: '1.0.0' })
   @IsOptional()
