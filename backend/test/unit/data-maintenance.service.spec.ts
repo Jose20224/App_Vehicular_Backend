@@ -1,3 +1,4 @@
+import { describe, expect, it, jest } from '@jest/globals';
 import { DataMaintenanceService } from '../../src/modules/data-maintenance/data-maintenance.service';
 import type { PrismaService } from '../../src/database/prisma.service';
 import type { StorageCleanupOutboxService } from '../../src/security/storage-cleanup-outbox.service';

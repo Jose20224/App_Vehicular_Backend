@@ -1,3 +1,4 @@
+import { describe, expect, it, jest } from '@jest/globals';
 import { StorageCleanupOutboxService } from '../../src/security/storage-cleanup-outbox.service';
 import type { PrismaService } from '../../src/database/prisma.service';
 import type { AppConfigService } from '../../src/config/config.module';
@@ -129,6 +130,7 @@ describe('StorageCleanupOutboxService', () => {
   });
 
   it('guarda el fallo sin PII y programa un reintento con backoff', async () => {
+    const updateTask = jest.fn().mockResolvedValue({});
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([{
         id: 'task-2',
@@ -139,7 +141,7 @@ describe('StorageCleanupOutboxService', () => {
         reason: 'vehicle_photo_replaced',
         attempt_count: 2,
       }]),
-      storageCleanupTask: { update: jest.fn().mockResolvedValue({}) },
+      storageCleanupTask: { update: updateTask },
     } as unknown as PrismaService;
     const storage = { deletePath: jest.fn().mockRejectedValue(new Error('secret provider response')) };
     const service = new StorageCleanupOutboxService(
@@ -151,7 +153,7 @@ describe('StorageCleanupOutboxService', () => {
 
     const result = await service.processPendingBatch(1);
 
-    const update = (prisma.storageCleanupTask.update as jest.Mock).mock.calls[0][0];
+    const update = updateTask.mock.calls[0]?.[0] as { data: { status: string; lastError: string; nextAttemptAt: Date } };
     expect(update.data.status).toBe('failed');
     expect(update.data.lastError).toBe('STORAGE_DELETE_FAILED');
     expect(update.data.nextAttemptAt.getTime()).toBeGreaterThan(before);
