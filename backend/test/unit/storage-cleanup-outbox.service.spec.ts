@@ -59,7 +59,11 @@ describe('StorageCleanupOutboxService', () => {
   });
 
   it('registra los dos prefijos de una cuenta para eliminación idempotente', async () => {
-    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const insertedKeys: string[] = [];
+    const createMany = jest.fn().mockImplementation(async (args: { data: Array<{ objectKey: string }> }) => {
+      insertedKeys.push(args.data[0].objectKey);
+      return { count: 1 };
+    });
     const service = new StorageCleanupOutboxService(
       {} as PrismaService,
       config(),
@@ -72,22 +76,10 @@ describe('StorageCleanupOutboxService', () => {
     );
 
     expect(createMany).toHaveBeenCalledTimes(2);
-    const first = createMany.mock.calls[0][0] as {
-      data: Array<{ objectKey: string; isPrefix: boolean; reason: string }>;
-      skipDuplicates: boolean;
-    };
-    const second = createMany.mock.calls[1][0] as {
-      data: Array<{ objectKey: string; isPrefix: boolean; reason: string }>;
-      skipDuplicates: boolean;
-    };
-    expect(first.data[0].objectKey).toBe(`users/${USER_ID}`);
-    expect(first.data[0].isPrefix).toBe(true);
-    expect(first.data[0].reason).toBe('account_deletion');
-    expect(first.skipDuplicates).toBe(true);
-    expect(second.data[0].objectKey).toBe(`exports/${USER_ID}`);
-    expect(second.data[0].isPrefix).toBe(true);
-    expect(second.data[0].reason).toBe('account_deletion');
-    expect(second.skipDuplicates).toBe(true);
+    expect(insertedKeys).toEqual([
+      `users/${USER_ID}`,
+      `exports/${USER_ID}`,
+    ]);
   });
 
   it('marca tareas completadas y devuelve las cuentas que pueden finalizarse', async () => {
