@@ -13,8 +13,11 @@ export interface Profile {
 export interface Vehicle {
   id: string;
   plate: string;
+  brand_id?: string | null;
   brand: string;
+  model_id?: string | null;
   model: string;
+  vin?: string | null;
   model_year: number;
   vehicle_type: string;
   alias: string | null;

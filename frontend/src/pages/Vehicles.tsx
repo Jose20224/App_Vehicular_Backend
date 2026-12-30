@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { v7 } from 'uuid';
@@ -22,7 +23,18 @@ import {
 import type { Collection, DocumentRecord, Policy, Vehicle } from '../models';
 export function Dashboard() {
   const { user } = useSession();
-  const query = useApiQuery<Collection<Vehicle>>('/vehicles?limit=50');
+  const query = useInfiniteQuery({
+    queryKey: ['api', user?.id ?? 'public', '/vehicles?limit=50'],
+    queryFn: ({ pageParam, signal }) =>
+      api<Collection<Vehicle>>(
+        `/vehicles?limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`,
+        { signal },
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && lastPage.next_cursor ? lastPage.next_cursor : undefined,
+  });
+  const vehicles = query.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <Page
       title="Tu vehículo, al día"
@@ -54,14 +66,14 @@ export function Dashboard() {
       </div>
       <div className="section-heading">
         <h2>Mis vehículos</h2>
-        <span className="count">{query.data?.items.length || 0}</span>
+        <span className="count">{vehicles.length}</span>
       </div>
       <ErrorNotice error={query.error} />
       {query.isPending ? (
         <Loading />
-      ) : query.data?.items.length ? (
+      ) : vehicles.length ? (
         <div className="stack">
-          {query.data.items.map((v) => (
+          {vehicles.map((v) => (
             <VehicleCard key={v.id} vehicle={v} />
           ))}
         </div>
@@ -76,7 +88,15 @@ export function Dashboard() {
           </Empty>
         )
       )}
-      {query.data?.has_more && <p className="notice">Se muestran los primeros 50 vehículos.</p>}
+      {query.hasNextPage && (
+        <button
+          className="button secondary full"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {query.isFetchingNextPage ? 'Cargando vehículos…' : 'Cargar más vehículos'}
+        </button>
+      )}
       <Link to="/recordatorios" className="card reminder-cta">
         <span className="tile-icon">
           <Icon name="bell" />
@@ -212,7 +232,7 @@ export function VehicleDetail() {
       ) : (
         !docs.error && (
           <Empty title="Sin documentos todavía">
-            Agrega circulación, revisión, licencia o póliza.
+            Agrega circulación, revisión técnica o póliza.
           </Empty>
         )
       )}
@@ -273,16 +293,37 @@ export function VehicleDetail() {
 export function VehicleForm() {
   const { id } = useParams();
   const query = useApiQuery<Vehicle>(`/vehicles/${id}`, Boolean(id));
+  const brands = useApiQuery<Collection<{ id: string; name: string }>>('/catalogs/vehicle-brands');
+  const [brandSelection, setBrandSelection] = useState<string>();
+  const brandItems = brands.data?.items ?? [];
+  const brandChoice = brandSelection ?? (id ? query.data?.brand_id || '__custom' : '');
+  const selectedBrand = brandItems.find((item) => item.id === brandChoice);
+  const modelsPath = brandChoice && brandChoice !== '__custom'
+    ? `/catalogs/vehicle-models?brand_id=${encodeURIComponent(brandChoice)}`
+    : '/catalogs/vehicle-models';
+  const models = useApiQuery<Collection<{ id: string; name: string; brand_id: string; vehicle_category: string }>>(
+    modelsPath,
+    Boolean(brandChoice && brandChoice !== '__custom'),
+  );
+  const modelItems = models.data?.items ?? [];
+  const [modelSelection, setModelSelection] = useState<string>();
+  const modelChoice = modelSelection ?? (id ? query.data?.model_id || '__custom' : '');
+  const selectedModel = modelItems.find((item) => item.id === modelChoice);
   const action = useAction();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [newId] = useState(() => v7());
+  const customBrand = brandChoice === '__custom';
+  const customModel = customBrand || modelChoice === '__custom';
+
   return (
     <Page
       title={id ? 'Editar vehículo' : 'Agregar vehículo'}
       description="Los datos que necesitas, siempre contigo."
     >
       <ErrorNotice error={query.error} />
+      <ErrorNotice error={brands.error} />
+      <ErrorNotice error={models.error} />
       <ErrorNotice error={action.error} />
       {id && query.isPending ? (
         <Loading />
@@ -298,8 +339,11 @@ export function VehicleForm() {
                   plate: f.plate,
                   brand: f.brand,
                   model: f.model,
+                  brand_id: f.brand_id && f.brand_id !== '__custom' ? f.brand_id : null,
+                  model_id: f.model_id && f.model_id !== '__custom' ? f.model_id : null,
                   model_year: Number(f.model_year),
                   vehicle_type: f.vehicle_type,
+                  vin: f.vin.trim() ? f.vin.trim().toUpperCase().replace(/\s+/g, '') : null,
                   ...(f.nickname ? { nickname: f.nickname } : {}),
                   ...(f.color ? { color: f.color } : {}),
                   ...(f.mileage_km ? { mileage_km: Number(f.mileage_km) } : {}),
@@ -329,28 +373,68 @@ export function VehicleForm() {
                 autoCapitalize="characters"
               />
             </label>
-            <div className="form-grid">
-              <label>
-                Marca
+            <label>
+              Marca
+              <select
+                name="brand_id"
+                required
+                value={brandChoice}
+                onChange={(event) => {
+                  setBrandSelection(event.target.value);
+                  setModelSelection('');
+                }}
+              >
+                <option value="">Selecciona una marca</option>
+                {brandItems.map((brand) => (
+                  <option key={brand.id} value={brand.id}>{brand.name}</option>
+                ))}
+                {id && query.data?.brand_id && !brandItems.some((item) => item.id === query.data?.brand_id) && (
+                  <option value={query.data.brand_id}>{query.data.brand} (actual)</option>
+                )}
+                <option value="__custom">Otra marca o no aparece</option>
+              </select>
+              {customBrand ? (
                 <input
                   name="brand"
                   required
                   maxLength={80}
-                  defaultValue={query.data?.brand}
-                  placeholder="Toyota"
+                  defaultValue={query.data?.brand || ''}
+                  placeholder="Escribe la marca"
                 />
-              </label>
-              <label>
-                Modelo
+              ) : (
+                <input type="hidden" name="brand" value={selectedBrand?.name || query.data?.brand || ''} />
+              )}
+            </label>
+            <label>
+              Modelo
+              <select
+                name="model_id"
+                required
+                value={modelChoice}
+                disabled={!brandChoice || brandChoice === '__custom' || models.isPending}
+                onChange={(event) => setModelSelection(event.target.value)}
+              >
+                <option value="">Selecciona un modelo</option>
+                {modelItems.map((model) => (
+                  <option key={model.id} value={model.id}>{model.name}</option>
+                ))}
+                {id && query.data?.model_id && !modelItems.some((item) => item.id === query.data?.model_id) && (
+                  <option value={query.data.model_id}>{query.data.model} (actual)</option>
+                )}
+                <option value="__custom">Otro modelo o no aparece</option>
+              </select>
+              {customModel ? (
                 <input
                   name="model"
                   required
                   maxLength={100}
-                  defaultValue={query.data?.model}
-                  placeholder="Hilux"
+                  defaultValue={query.data?.model || ''}
+                  placeholder="Escribe el modelo"
                 />
-              </label>
-            </div>
+              ) : (
+                <input type="hidden" name="model" value={selectedModel?.name || query.data?.model || ''} />
+              )}
+            </label>
             <div className="form-grid">
               <label>
                 Año
@@ -375,6 +459,19 @@ export function VehicleForm() {
                 </select>
               </label>
             </div>
+            <label>
+              VIN / Número de chasis <span className="fine">(opcional)</span>
+              <input
+                name="vin"
+                maxLength={32}
+                minLength={5}
+                pattern="[A-HJ-NPR-Z0-9]{5,32}"
+                autoCapitalize="characters"
+                defaultValue={query.data?.vin || ''}
+                placeholder="Ej. 3N1AB7AP8KY123456"
+              />
+              <small className="fine">Se guarda cifrado. Déjalo vacío si no tienes este dato.</small>
+            </label>
             <label>
               Nombre de tu vehículo <span className="fine">(opcional)</span>
               <input
