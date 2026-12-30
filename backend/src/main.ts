@@ -41,7 +41,7 @@ const bodyParserErrorHandler: ErrorRequestHandler = (error, request, response, n
 async function bootstrap(): Promise<void> {
   const environment = validateEnvironment(process.env);
   const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
-  app.getHttpAdapter().getInstance().set('trust proxy', false);
+  app.getHttpAdapter().getInstance().set('trust proxy', environment.trustProxyHops);
   app.use(helmet({
     contentSecurityPolicy: { directives: {
       defaultSrc: ["'self'"], scriptSrc: ["'self'", "'unsafe-inline'"], styleSrc: ["'self'", "'unsafe-inline'"],

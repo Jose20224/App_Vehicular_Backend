@@ -38,6 +38,7 @@ describe('validateEnvironment', () => {
     const config = validateEnvironment(validEnvironment());
 
     expect(config.nodeEnv).toBe('test');
+    expect(config.trustProxyHops).toBe(0);
     expect(config.appPort).toBe(3000);
     expect(config.databasePoolMax).toBe(3);
     expect(config.corsOrigins).toEqual(['http://localhost:3000', 'http://127.0.0.1:3000']);
@@ -67,6 +68,69 @@ describe('validateEnvironment', () => {
     expect(config.smtpSecure).toBe(false);
     expect(config.smtpUser).toBe('vehicular.test@gmail.com');
     expect(config.smtpAppPassword).toBe('abcdefghijklmnop');
+  });
+
+  it('configura explícitamente los saltos de proxy confiables', () => {
+    const env = validEnvironment();
+    env.TRUST_PROXY_HOPS = '1';
+    expect(validateEnvironment(env).trustProxyHops).toBe(1);
+
+    env.TRUST_PROXY_HOPS = '6';
+    expect(() => validateEnvironment(env)).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
+  it('acepta el Redis privado interno de Render sin habilitar Redis externo sin TLS', () => {
+    const env = {
+      ...validEnvironment(),
+      NODE_ENV: 'production',
+      RENDER: 'true',
+      APP_PORT: '10000',
+      DATABASE_SSL_MODE: 'verify-full',
+      REDIS_URL: 'redis://red-abc123:6379',
+      REDIS_TLS_REQUIRED: 'false',
+      TRUST_PROXY_HOPS: '1',
+      CORS_ORIGINS: 'https://app-vehicular-backend.onrender.com',
+      ENCRYPTION_MODE: 'supabase-vault',
+      SUPABASE_VAULT_DATA_KEY_NAME: 'vehicular-data-key',
+      SUPABASE_VAULT_BLIND_INDEX_KEY_NAME: 'vehicular-blind-index-key',
+      LOCAL_DATA_KEY_BASE64: '',
+      LOCAL_BLIND_INDEX_KEY_BASE64: '',
+      OTP_MODE: 'twilio',
+      OTP_MOCK_CODE: '',
+      TWILIO_ACCOUNT_SID: 'AC00000000000000000000000000000000',
+      TWILIO_AUTH_TOKEN: 'unit-test-twilio-token',
+      TWILIO_VERIFY_SERVICE_SID: 'VA00000000000000000000000000000000',
+      STORAGE_MODE: 'supabase',
+      SUPABASE_URL: 'https://project.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'unit-test-service-role-key-000000000000000000',
+      SUPABASE_STORAGE_BUCKET: 'vehicular-private',
+      EMAIL_MODE: 'smtp',
+      SMTP_USER: 'vehicular.test@gmail.com',
+      SMTP_APP_PASSWORD: 'abcdefghijklmnop',
+      PUBLIC_APP_URL: 'https://app-vehicular-backend.onrender.com',
+      ASSISTANCE_NOTIFICATION_MODE: 'twilio',
+      TWILIO_SMS_FROM: '+15551234567',
+      PUBLIC_API_BASE_URL: 'https://app-vehicular-backend.onrender.com',
+      FCM_MODE: 'firebase',
+      FIREBASE_SERVICE_ACCOUNT_BASE64: Buffer.from(JSON.stringify({ project_id: 'vehicular-test' })).toString('base64'),
+      FIREBASE_PROJECT_ID: 'vehicular-test',
+    };
+    const config = validateEnvironment(env);
+    expect(config.nodeEnv).toBe('production');
+    expect(config.databaseSslMode).toBe('verify-full');
+    expect(config.redisTlsRequired).toBe(false);
+    expect(config.trustProxyHops).toBe(1);
+  });
+
+  it('no permite redis:// externo en producción aunque NODE_ENV sea production', () => {
+    const env = {
+      ...validEnvironment(),
+      NODE_ENV: 'production',
+      RENDER: 'true',
+      REDIS_URL: 'redis://cache.example.com:6379',
+      REDIS_TLS_REQUIRED: 'false',
+    };
+    expect(() => validateEnvironment(env)).toThrow(/Redis con TLS/);
   });
 
   it('rechaza SMTP si falta la contraseña de aplicación', () => {

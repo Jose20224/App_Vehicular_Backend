@@ -76,6 +76,7 @@ export interface AppEnvironment {
   appAndroidMinVersionCode: number;
   appAndroidForceUpdate: boolean;
   githubReleasesToken?: string;
+  trustProxyHops: number;
 }
 
 const REQUIRED_ENVIRONMENT_VARIABLES = [
@@ -204,6 +205,16 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   const redisTlsRequired = boolean(normalizedSource, 'REDIS_TLS_REQUIRED', errors);
   if (redisTlsRequired && !redisUrl.startsWith('rediss://')) {
     errors.push('REDIS_TLS_REQUIRED=true exige que REDIS_URL use rediss://.');
+  }
+  // Render's internal Key Value endpoint uses redis:// on its private network.
+  // Permit it only for Render's internal red-* host; external Redis still requires TLS.
+  let renderPrivateRedis = false;
+  if (normalizedSource.RENDER?.trim().toLowerCase() === 'true' && redisUrl.startsWith('redis://')) {
+    try {
+      renderPrivateRedis = /^red-[a-z0-9-]+$/i.test(new URL(redisUrl).hostname);
+    } catch {
+      renderPrivateRedis = false;
+    }
   }
 
   const corsOriginsRaw = required(normalizedSource, 'CORS_ORIGINS', errors);
@@ -334,13 +345,19 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (otpMockCode) errors.push('Producción no puede definir OTP_MOCK_CODE.');
     if (storageMode !== 'supabase') errors.push('Producción exige STORAGE_MODE=supabase.');
     if (!supabaseUrl?.startsWith('https://')) errors.push('Producción exige SUPABASE_URL HTTPS.');
-    if (!redisTlsRequired) errors.push('Producción exige REDIS_TLS_REQUIRED=true.');
+    if (!redisTlsRequired && !renderPrivateRedis) errors.push('Producción exige Redis con TLS salvo el endpoint interno privado de Render.');
     if (localDataKeyBase64 || localBlindIndexKeyBase64) {
       errors.push('Producción no puede contener claves locales de cifrado.');
     }
     if (!source.TWILIO_ACCOUNT_SID?.trim()) errors.push('Producción exige TWILIO_ACCOUNT_SID.');
     if (!source.TWILIO_AUTH_TOKEN?.trim()) errors.push('Producción exige TWILIO_AUTH_TOKEN.');
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('Producción exige TWILIO_VERIFY_SERVICE_SID.');
+  }
+
+  const trustProxyHopsRaw = normalizedSource.TRUST_PROXY_HOPS?.trim();
+  const trustProxyHops = trustProxyHopsRaw ? Number(trustProxyHopsRaw) : 0;
+  if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
+    errors.push('TRUST_PROXY_HOPS debe ser un entero entre 0 y 5.');
   }
 
   const appPort = integer(normalizedSource, 'APP_PORT', errors, 1, 65535);
@@ -490,5 +507,6 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     appAndroidMinVersionCode,
     appAndroidForceUpdate,
     githubReleasesToken,
+    trustProxyHops,
   };
 }
