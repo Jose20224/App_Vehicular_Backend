@@ -67,11 +67,17 @@ async function main() {
         EXISTS (SELECT 1 FROM pg_class WHERE relname='sync_version_seq' AND relkind='S') AS has_sequence,
         EXISTS (SELECT 1 FROM pg_proc WHERE proname='assign_sync_metadata') AS has_trigger_function,
         EXISTS (SELECT 1 FROM pg_extension WHERE extname='postgis') AS has_postgis,
-        EXISTS (SELECT 1 FROM pg_extension WHERE extname='pgcrypto') AS has_pgcrypto
+        EXISTS (SELECT 1 FROM pg_extension WHERE extname='pgcrypto') AS has_pgcrypto,
+        to_regclass('public.storage_cleanup_tasks') IS NOT NULL AS has_storage_cleanup_outbox,
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name='photo_pending_url_issued_at') AS has_photo_upload_timestamp
     `);
     const state = checks.rows[0];
-    if (!state.has_metadata || !state.has_sequence || !state.has_trigger_function || !state.has_postgis || !state.has_pgcrypto) {
-      throw new Error('La migración no creó todos los objetos esperados.');
+    if (
+      !state.has_metadata || !state.has_sequence || !state.has_trigger_function
+      || !state.has_postgis || !state.has_pgcrypto
+      || !state.has_storage_cleanup_outbox || !state.has_photo_upload_timestamp
+    ) {
+      throw new Error('La migración no creó todos los objetos esperados, incluido el outbox de Storage.');
     }
 
     await admin.query(`
@@ -547,6 +553,7 @@ async function main() {
       '20261104130000_reminders_notifications',
       '20261104150000_emergency_catalogs',
       '20261104160000_emergency_verification_hardening',
+      '20261230140000_durable_storage_cleanup_and_maintenance',
     ];
     for (const migrationName of rollbackMigrationNames) {
       fs.cpSync(
@@ -573,6 +580,24 @@ async function main() {
       stdio: 'inherit',
       env: { ...process.env, NODE_ENV: 'test', DATABASE_MIGRATION_URL: rollbackMigrationUrl },
     });
+
+    const storageCleanupRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261230140000_durable_storage_cleanup_and_maintenance/rollback.sql'), 'utf8',
+    );
+    await rollbackAdmin.query(storageCleanupRollbackSql);
+    const storageCleanupAfterRollback = await rollbackAdmin.query(`
+      SELECT
+        to_regclass('public.storage_cleanup_tasks') IS NULL AS outbox_removed,
+        NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='vehicles'
+            AND column_name='photo_pending_url_issued_at'
+        ) AS photo_timestamp_removed
+    `);
+    if (!storageCleanupAfterRollback.rows[0].outbox_removed
+      || !storageCleanupAfterRollback.rows[0].photo_timestamp_removed) {
+      throw new Error('La reversa de durable_storage_cleanup_and_maintenance no retiró sus objetos.');
+    }
 
     const b51RollbackSql = fs.readFileSync(
       path.join(ROOT, 'prisma/migrations/20261104160000_emergency_verification_hardening/rollback.sql'), 'utf8',
@@ -667,7 +692,7 @@ async function main() {
     }
 
     console.log('Instalación completa y reversas B0-B5.1 verificadas en BD aislada; auth_email_security también fue revertida de forma independiente.');
-    console.log('Migraciones B0/B1/B2/B3/B4/B5/B5.1 y reversas verificadas; sync_version, catálogos, documentos, pólizas, recordatorios, notificaciones, contactos y emergencia comprobados.');
+    console.log('Migraciones B0/B1/B2/B3/B4/B5/B5.1 y durable_storage_cleanup_and_maintenance, junto con sus reversas, verificadas.');
   } catch (error) {
     console.error('Falló la prueba de migraciones reversibles.', error);
     process.exitCode = 1;
