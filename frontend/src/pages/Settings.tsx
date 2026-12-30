@@ -237,6 +237,7 @@ function Contacts() {
   const action = useAction();
   const cache = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Contact | null>(null);
   const [remove, setRemove] = useState<string>();
   const [id, setId] = useState(() => v7());
   return (
@@ -247,7 +248,10 @@ function Contacts() {
         <button
           className="icon-button"
           aria-label="Agregar contacto"
-          onClick={() => setAdding(!adding)}
+          onClick={() => {
+            setEditing(null);
+            setAdding(!adding);
+          }}
         >
           <Icon name="plus" />
         </button>
@@ -266,11 +270,24 @@ function Contacts() {
                 <div className="row-text">
                   <h2>{c.name}</h2>
                   <small>
-                    {c.relationship_label}
+                    {c.relationship_label || 'Sin relación indicada'}
                     {c.is_primary ? ' · Principal' : ''}
                   </small>
                 </div>
                 <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Editar a ${c.name}`}
+                  onClick={() => {
+                    setAdding(false);
+                    setEditing(c);
+                    setRemove(undefined);
+                  }}
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
                   className="icon-button"
                   aria-label={`Eliminar a ${c.name}`}
                   onClick={() => setRemove(c.id)}
@@ -288,6 +305,68 @@ function Contacts() {
         !query.error && (
           <Empty title="Tu red de confianza">Agrega un contacto para tenerlo siempre a mano.</Empty>
         )
+      )}
+      {editing && (
+        <form
+          className="card stack"
+          key={editing.id}
+          onSubmit={(e) => {
+            const f = formValues(e);
+            void action.run(async () => {
+              await api(`/me/emergency-contacts/${editing.id}`, {
+                method: 'PATCH',
+                body: {
+                  name: f.name,
+                  relationship_label: f.relationship.trim() ? f.relationship.trim() : null,
+                  phone_e164: f.phone,
+                  is_primary: f.primary === 'on',
+                },
+              });
+              await cache.invalidateQueries({ queryKey: ['api'] });
+              setEditing(null);
+            });
+          }}
+        >
+          <h2>Editar contacto</h2>
+          <label>
+            Nombre
+            <input name="name" required maxLength={120} defaultValue={editing.name} />
+          </label>
+          <label>
+            Relación
+            <input
+              name="relationship"
+              maxLength={40}
+              placeholder="Familiar, amistad…"
+              defaultValue={editing.relationship_label || ''}
+            />
+          </label>
+          <label>
+            Teléfono
+            <input
+              name="phone"
+              type="tel"
+              required
+              maxLength={16}
+              pattern="\\+[1-9][0-9]{7,14}"
+              placeholder="+50588881234"
+              defaultValue={editing.phone_e164 || editing.phone || ''}
+            />
+          </label>
+          <label className="checkbox">
+            <input name="primary" type="checkbox" defaultChecked={editing.is_primary} />
+            Contacto principal
+          </label>
+          <Submit pending={action.pending}>Guardar cambios</Submit>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.pending}
+            onClick={() => setEditing(null)}
+          >
+            Cancelar
+          </button>
+        </form>
       )}
       {adding && (
         <form
@@ -326,7 +405,7 @@ function Contacts() {
               name="phone"
               type="tel"
               required
-              pattern="\+[1-9][0-9]{7,14}"
+              pattern="\\+[1-9][0-9]{7,14}"
               placeholder="+50588881234"
             />
           </label>
@@ -346,6 +425,7 @@ function Contacts() {
             void action.run(async () => {
               await api(`/me/emergency-contacts/${remove}`, { method: 'DELETE' });
               await cache.invalidateQueries({ queryKey: ['api'] });
+              if (editing?.id === remove) setEditing(null);
               setRemove(undefined);
             })
           }

@@ -53,3 +53,9 @@ La ruta `GET /docs-json` es la fuente OpenAPI generada por los controladores act
 - `VehicleDetail` permite subir o reemplazar la foto del vehículo mediante las rutas privadas de subida firmada y confirmación. Formatos admitidos: JPEG, PNG y WEBP; límite predeterminado del servidor: 5 MiB.
 - `VehicleDetail` muestra la lista de pólizas del vehículo, incluidas las renovaciones archivadas. Cada registro abre `PolicyDetail`.
 - `PolicyDetail` distingue el estado de vigencia (`vigente`, `por_vencer`, `vencido`) del estado histórico (`active` o `archived`) y enlaza con la póliza anterior cuando existe.
+
+### Edición de contactos de emergencia
+
+- La pantalla `Contactos SOS` permite editar nombre, relación, teléfono E.164 y si la persona es el contacto principal mediante `PATCH /me/emergency-contacts/:id`.
+- Al guardar, se invalida la caché de contactos y se vuelve a mostrar la información actualizada. La relación puede dejarse vacía; el teléfono sigue siendo obligatorio para completar el formulario y se valida en formato E.164.
+- El servidor limita cada cuenta a cinco contactos activos y garantiza un solo contacto principal: al marcar uno como principal, desmarca al anterior. La edición solo afecta contactos activos pertenecientes al usuario autenticado.
