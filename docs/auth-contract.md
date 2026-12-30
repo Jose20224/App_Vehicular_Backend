@@ -128,7 +128,7 @@ Las contraseñas nuevas requieren al menos 12 caracteres (máximo 128). El login
 
 Los tokens de verificación y recuperación nunca se guardan en claro. Al emitir un nuevo token se invalidan los anteriores del mismo propósito. Restablecer o cambiar la contraseña expira los refresh tokens de todas las sesiones; el cliente debe volver a iniciar sesión. Los access tokens ya emitidos conservan su vigencia máxima corta (por defecto 15 minutos).
 
-**Proveedor de correo:** producción exige `EMAIL_MODE=resend`, `RESEND_API_KEY`, `EMAIL_FROM` y `PUBLIC_APP_URL` HTTPS. Desarrollo/pruebas pueden usar `EMAIL_MODE=mock`; solamente en esos entornos se devuelve `debug_link` para completar el flujo sin un proveedor real.
+**Proveedor de correo:** producción exige `EMAIL_MODE=resend`, `RESEND_API_KEY`, `EMAIL_FROM` y `PUBLIC_APP_URL` HTTPS apuntando al frontend web. Los enlaces usan rutas hash (`/#/verificar-correo` y `/#/restablecer-contrasena`) porque el cliente utiliza `HashRouter`. Desarrollo/pruebas pueden usar `EMAIL_MODE=mock`; solamente en esos entornos se devuelve `debug_link` para completar el flujo sin un proveedor real.
 
 La migración invalida las marcas de correo verificadas automáticamente por la implementación anterior. Las cuentas que dependían exclusivamente del correo pasan a `pending_verification`; las que tenían teléfono verificado conservan el acceso telefónico, pero deberán verificar el correo antes de usarlo para iniciar sesión. Las cuentas previamente suspendidas conservan ese estado al completar la verificación.
 

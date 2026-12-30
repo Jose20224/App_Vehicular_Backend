@@ -570,8 +570,11 @@ export class AuthService {
   }
 
   private emailActionLink(path: string, token: string): string {
-    const url = new URL(path, this.config.value.publicAppUrl ?? 'http://localhost:5173');
-    url.searchParams.set('token', token);
+    const url = new URL(this.config.value.publicAppUrl ?? 'http://localhost:5173');
+    const route = path.startsWith('/') ? path : `/${path}`;
+    // La app web usa HashRouter; el destino debe vivir dentro del fragmento
+    // para que el hosting estático no intente resolver una ruta del servidor.
+    url.hash = `#${route}?token=${encodeURIComponent(token)}`;
     return url.toString();
   }
 

@@ -108,6 +108,7 @@ describe('AuthService — seguridad de correo y contraseña', () => {
       data: expect.objectContaining({ purpose: 'email_verification', tokenHash: expect.any(Buffer) }),
     }));
     expect(result).toMatchObject({ verification_required: true, email });
+    expect(result).toHaveProperty('debug_link', expect.stringContaining('#/verificar-correo?token='));
     expect(result).not.toHaveProperty('tokens');
     expect(now.getTime()).toBeLessThanOrEqual(Date.now());
   });
