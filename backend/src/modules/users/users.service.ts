@@ -325,7 +325,7 @@ export class UsersService {
         select: {
           id: true, vehicleId: true, documentType: true, title: true, issuerName: true,
           validFrom: true, validUntil: true, fileStatus: true, originalFileName: true,
-          mimeType: true, fileSizeBytes: true, createdAt: true, updatedAt: true,
+          fileContentType: true, fileSizeBytes: true, createdAt: true, updatedAt: true,
         },
       }),
       this.prisma.insurancePolicy.findMany({
@@ -421,7 +421,7 @@ export class UsersService {
       valid_until: doc.validUntil?.toISOString().slice(0, 10) ?? null,
       file_status: doc.fileStatus,
       original_file_name: doc.originalFileName,
-      mime_type: doc.mimeType,
+      mime_type: doc.fileContentType,
       file_size_bytes: doc.fileSizeBytes?.toString() ?? null,
       created_at: doc.createdAt,
       updated_at: doc.updatedAt,
