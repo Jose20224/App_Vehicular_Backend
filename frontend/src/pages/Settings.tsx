@@ -589,22 +589,53 @@ function Permissions() {
   );
 }
 function Security() {
+  const action = useAction();
+  const { logout } = useSession();
+  const [changed, setChanged] = useState(false);
+
   return (
     <Page title="Seguridad de tu sesión">
       <section className="card stack">
         <Icon name="shield" size={42} />
-        <h2>Credenciales en memoria</h2>
-        <p>
-          Los tokens de acceso no se guardan en localStorage. Si recargas o cierras la aplicación,
-          tendrás que verificar tu teléfono nuevamente.
-        </p>
-        <p>
-          La huella y el PIN de las plantillas aún requieren un almacén seguro nativo. No se
-          presenta un bloqueo visual como si protegiera tus documentos.
-        </p>
-        <Link to="/ajustes/privacidad" className="button secondary">
-          Gestionar mis datos
-        </Link>
+        <h2>Cambiar contraseña</h2>
+        <p>Para cambiarla debes confirmar tu contraseña actual. Al guardar, se cerrarán las demás sesiones y tendrás que iniciar sesión nuevamente.</p>
+        <ErrorNotice error={action.error} />
+        {changed ? (
+          <>
+            <p role="status" className="notice success">La contraseña fue cambiada. Cierra esta sesión e ingresa con la contraseña nueva.</p>
+            <button className="button full" onClick={() => void logout()}>Cerrar sesión</button>
+          </>
+        ) : (
+          <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = new FormData(form);
+            const currentPassword = String(data.get('current_password') || '');
+            const newPassword = String(data.get('new_password') || '');
+            const confirmation = String(data.get('confirm_password') || '');
+            if (newPassword !== confirmation) return;
+            void action.run(async () => {
+              await api('/auth/email/password/change', {
+                method: 'POST',
+                body: { current_password: currentPassword, new_password: newPassword },
+              });
+              setChanged(true);
+            });
+          }}>
+            <label>Contraseña actual
+              <input name="current_password" type="password" required maxLength={128} autoComplete="current-password" />
+            </label>
+            <label>Nueva contraseña
+              <input name="new_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
+            </label>
+            <label>Confirmar nueva contraseña
+              <input name="confirm_password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
+            </label>
+            <Submit pending={action.pending}>Actualizar contraseña</Submit>
+          </form>
+        )}
+        <p className="fine">Las cuentas que acceden únicamente mediante OTP todavía no tienen una contraseña de correo que cambiar.</p>
+        <Link to="/ajustes/privacidad" className="button secondary">Gestionar mis datos</Link>
       </section>
     </Page>
   );

@@ -83,6 +83,8 @@ export function Login() {
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
   const [debug, setDebug] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [debugLink, setDebugLink] = useState<string>();
 
   if (session.user) return <Navigate to="/inicio" replace />;
 
@@ -172,6 +174,12 @@ export function Login() {
       </div>
 
       <ErrorNotice error={action.error} />
+      {notice && <p role="status" className="notice success">{notice}</p>}
+      {debugLink && (
+        <p className="notice">
+          Entorno de desarrollo: <a href={debugLink} target="_blank" rel="noreferrer">abrir enlace de verificación</a>.
+        </p>
+      )}
 
       <form
         className="stack"
@@ -198,10 +206,26 @@ export function Login() {
                     app_version: APP_VERSION,
                   };
 
+              if (isRegistering) {
+                const result = await api<{ message: string; debug_link?: string }>(endpoint, {
+                  method: 'POST',
+                  public: true,
+                  body,
+                });
+                setNotice(result.message);
+                setDebugLink(result.debug_link);
+                setIsRegistering(false);
+                setPassword('');
+                setConsent(false);
+                return;
+              }
               const result = await api<{ tokens: Tokens; user: Profile }>(endpoint, {
                 method: 'POST',
                 public: true,
-                body,
+                body: {
+                  ...body,
+                  ...(consent ? { consent: getConsentPayload() } : {}),
+                },
               });
               session.login(result.tokens, result.user);
               navigate('/inicio', { replace: true });
@@ -254,10 +278,11 @@ export function Login() {
                 type="password"
                 autoComplete={isRegistering ? 'new-password' : 'current-password'}
                 required
-                minLength={6}
+                minLength={isRegistering ? 12 : 1}
+                maxLength={128}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder={isRegistering ? 'Mínimo 12 caracteres' : 'Tu contraseña'}
               />
             </label>
 
@@ -285,6 +310,37 @@ export function Login() {
                     Acepto los términos y el tratamiento de mis datos personales.
                   </span>
                 </label>
+              </>
+            )}
+            {!isRegistering && (
+              <>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => setConsent(e.target.checked)}
+                  />
+                  <span>Acepto la versión vigente de la política de privacidad, si todavía no consta en mi cuenta.</span>
+                </label>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={!email || action.pending}
+                  onClick={() => void action.run(async () => {
+                    const result = await api<{ message: string; debug_link?: string }>('/auth/email/verification/request', {
+                      method: 'POST',
+                      public: true,
+                      body: { email },
+                    });
+                    setNotice(result.message);
+                    setDebugLink(result.debug_link);
+                  })}
+                >
+                  Reenviar verificación de correo
+                </button>
+                <Link className="text-button" to="/recuperar-contrasena">
+                  ¿Olvidaste tu contraseña?
+                </Link>
               </>
             )}
           </>
@@ -386,6 +442,8 @@ export function Login() {
             type="button"
             className="text-button"
             onClick={() => {
+              setNotice(undefined);
+              setDebugLink(undefined);
               setIsRegistering(!isRegistering);
             }}
           >
