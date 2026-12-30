@@ -42,6 +42,7 @@ function vehicleFixture(overrides: Partial<VehicleFixture> = {}): VehicleFixture
     photoPendingObjectKey: null,
     photoPendingMimeType: null,
     photoPendingSizeBytes: null,
+    photoPendingUrlIssuedAt: null,
     photoMimeType: null,
     photoSizeBytes: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),

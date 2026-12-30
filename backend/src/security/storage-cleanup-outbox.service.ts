@@ -81,6 +81,13 @@ export class StorageCleanupOutboxService {
     ) {
       throw new Error('La ruta de almacenamiento no es válida para el outbox.');
     }
+    if (
+      isPrefix
+        ? objectKey !== `users/${userId}` && objectKey !== `exports/${userId}`
+        : !objectKey.startsWith(`users/${userId}/`)
+    ) {
+      throw new Error('La ruta de Storage no está dentro de los prefijos autorizados para el usuario.');
+    }
     await tx.storageCleanupTask.createMany({
       data: [{
         userId,
