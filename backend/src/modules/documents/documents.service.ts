@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { FieldCryptoService } from '../../security/field-crypto.service';
+import { StorageCleanupOutboxService } from '../../security/storage-cleanup-outbox.service';
 import { ObjectStorageService } from '../../storage/object-storage.service';
 import { AppConfigService } from '../../config/config.module';
 import type { CreateVehicleDocumentDto } from './dto/create-vehicle-document.dto';
@@ -28,6 +29,7 @@ export class DocumentsService {
     private readonly storage: ObjectStorageService,
     private readonly config: AppConfigService,
     private readonly reminders: RemindersService,
+    private readonly cleanupOutbox: StorageCleanupOutboxService,
   ) {}
 
   async list(userId: string, vehicleId: string): Promise<Record<string, unknown>> {
@@ -118,14 +120,38 @@ export class DocumentsService {
 
   async delete(userId: string, documentId: string): Promise<Record<string, unknown>> {
     const deletedAt = new Date();
-    const removed = await this.prisma.$transaction(async (tx) => {
-      const doc = await tx.vehicleDocument.findFirst({ where: { id: documentId, userId, deletedAt: null } });
-      if (!doc) throw new NotFoundException({ code: 'DOCUMENT_NOT_FOUND', message: 'No se encontró el documento solicitado.', details: {} });
+    await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.vehicleDocument.findFirst({
+        where: { id: documentId, userId, deletedAt: null },
+      });
+      if (!doc) throw new NotFoundException({
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'No se encontró el documento solicitado.',
+        details: {},
+      });
       const updated = await tx.vehicleDocument.updateMany({
         where: { id: documentId, userId, deletedAt: null },
-        data: { deletedAt },
+        data: {
+          deletedAt,
+          fileObjectKey: null,
+          pendingObjectKey: null,
+          pendingContentType: null,
+          pendingSizeBytes: null,
+          pendingUrlIssuedAt: null,
+          pendingOriginalFileName: null,
+          fileContentType: null,
+          fileSizeBytes: null,
+        },
       });
-      if (updated.count !== 1) throw new NotFoundException({ code: 'DOCUMENT_NOT_FOUND', message: 'No se encontró el documento solicitado.', details: {} });
+      if (updated.count !== 1) throw new NotFoundException({
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'No se encontró el documento solicitado.',
+        details: {},
+      });
+      await this.cleanupOutbox.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
+      if (doc.pendingObjectKey !== doc.fileObjectKey) {
+        await this.cleanupOutbox.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
+      }
       await this.reminders.cancelForDocument(tx, userId, documentId, deletedAt);
       if (doc.insurancePolicyId) {
         await tx.insurancePolicy.updateMany({
@@ -133,13 +159,7 @@ export class DocumentsService {
           data: { deletedAt, status: 'archived', archivedAt: deletedAt },
         });
       }
-      return { fileObjectKey: doc.fileObjectKey, pendingObjectKey: doc.pendingObjectKey };
     });
-    // The row is tombstoned before storage cleanup; keep keys for possible reconciliation.
-    if (removed.fileObjectKey) await this.storage.deleteObject(removed.fileObjectKey);
-    if (removed.pendingObjectKey && removed.pendingObjectKey !== removed.fileObjectKey) {
-      await this.storage.deleteObject(removed.pendingObjectKey);
-    }
     return { id: documentId, deleted_at: deletedAt.toISOString(), status: 'deleted' };
   }
 
@@ -237,15 +257,28 @@ export class DocumentsService {
   async createUploadUrl(userId: string, documentId: string, dto: CreateDocumentUploadUrlDto): Promise<Record<string, unknown>> {
     if (!ALLOWED_TYPES.has(dto.content_type)) throw this.fileTypeError();
     if (dto.size_bytes > MAX_FILE_BYTES) {
-      throw new PayloadTooLargeException({ code: 'DOCUMENT_FILE_TOO_LARGE', message: 'El archivo supera el máximo permitido de 10 MB.', details: { max_bytes: MAX_FILE_BYTES } });
+      throw new PayloadTooLargeException({
+        code: 'DOCUMENT_FILE_TOO_LARGE',
+        message: 'El archivo supera el máximo permitido de 10 MB.',
+        details: { max_bytes: MAX_FILE_BYTES },
+      });
     }
     const doc = await this.findOwnedDocument(userId, documentId);
     if (doc.fileStatus === 'disponible' && dto.replace_file !== true) {
-      throw new ConflictException({ code: 'DOCUMENT_FILE_ALREADY_AVAILABLE', message: 'Este documento ya tiene un archivo. Indica replace_file=true para iniciar el reemplazo.', details: {} });
+      throw new ConflictException({
+        code: 'DOCUMENT_FILE_ALREADY_AVAILABLE',
+        message: 'Este documento ya tiene un archivo. Indica replace_file=true para iniciar el reemplazo.',
+        details: {},
+      });
     }
     if (doc.fileStatus !== 'disponible' && dto.replace_file === true) {
-      throw new ConflictException({ code: 'DOCUMENT_REPLACEMENT_NOT_AVAILABLE', message: 'Solo puedes reemplazar un archivo que ya esté disponible.', details: {} });
+      throw new ConflictException({
+        code: 'DOCUMENT_REPLACEMENT_NOT_AVAILABLE',
+        message: 'Solo puedes reemplazar un archivo que ya esté disponible.',
+        details: {},
+      });
     }
+
     const now = new Date();
     if (doc.pendingObjectKey && doc.pendingUrlIssuedAt) {
       const ageMs = now.getTime() - doc.pendingUrlIssuedAt.getTime();
@@ -261,28 +294,49 @@ export class DocumentsService {
         });
       }
     }
-    // Every upload gets a unique key. A replacement leaves the current file live
-    // until the new object has passed all storage checks.
+
     const key = ['users', userId, 'vehicles', doc.vehicleId, 'documents', randomUUID()].join('/');
-    const previousPendingKey = doc.pendingObjectKey;
-    const changed = await this.prisma.vehicleDocument.updateMany({
-      where: { id: doc.id, userId, deletedAt: null, fileStatus: doc.fileStatus, pendingObjectKey: doc.pendingObjectKey },
-      data: {
-        pendingObjectKey: key,
-        pendingContentType: dto.content_type,
-        pendingSizeBytes: BigInt(dto.size_bytes),
-        pendingUrlIssuedAt: now,
-        pendingOriginalFileName: this.safeFileName(dto.file_name),
-      },
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.vehicleDocument.updateMany({
+        where: {
+          id: doc.id,
+          userId,
+          deletedAt: null,
+          fileStatus: doc.fileStatus,
+          pendingObjectKey: doc.pendingObjectKey,
+        },
+        data: {
+          pendingObjectKey: key,
+          pendingContentType: dto.content_type,
+          pendingSizeBytes: BigInt(dto.size_bytes),
+          pendingUrlIssuedAt: now,
+          pendingOriginalFileName: this.safeFileName(dto.file_name),
+        },
+      });
+      if (updated.count !== 1) return false;
+      if (doc.pendingObjectKey) {
+        await this.cleanupOutbox.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_upload_superseded');
+      }
+      return true;
     });
-    if (changed.count !== 1) {
-      throw new ConflictException({ code: 'DOCUMENT_UPLOAD_STATE_CHANGED', message: 'El documento cambió mientras iniciabas la carga. Actualiza la pantalla e inténtalo de nuevo.', details: {} });
+    if (!changed) {
+      throw new ConflictException({
+        code: 'DOCUMENT_UPLOAD_STATE_CHANGED',
+        message: 'El documento cambió mientras iniciabas la carga. Actualiza la pantalla e inténtalo de nuevo.',
+        details: {},
+      });
     }
-    if (previousPendingKey) await this.storage.deleteObject(previousPendingKey);
+
+    // The pointer is persisted before issuing the signed URL. If the provider call
+    // fails, the maintenance job can still age out and enqueue this pending key.
     const upload = await this.storage.createUploadUrl(key, dto.content_type, dto.size_bytes);
     return {
-      document_id: doc.id, file_status: doc.fileStatus, upload_url: upload.url,
-      expires_in_seconds: upload.expiresInSeconds, required_headers: upload.requiredHeaders, simulated: upload.simulated,
+      document_id: doc.id,
+      file_status: doc.fileStatus,
+      upload_url: upload.url,
+      expires_in_seconds: upload.expiresInSeconds,
+      required_headers: upload.requiredHeaders,
+      simulated: upload.simulated,
     };
   }
 
@@ -310,26 +364,36 @@ export class DocumentsService {
     } else if (this.config.value.nodeEnv === 'production') {
       throw new UnprocessableEntityException({ code: 'DOCUMENT_FILE_CONTENT_UNVERIFIED', message: 'No se pudo verificar el contenido real del archivo.', details: {} });
     }
-    const changed = await this.prisma.vehicleDocument.updateMany({
-      where: { id: doc.id, userId, deletedAt: null, pendingObjectKey: doc.pendingObjectKey },
-      data: {
-        fileStatus: 'disponible',
-        fileObjectKey: doc.pendingObjectKey,
-        fileContentType: actualType,
-        fileSizeBytes: doc.pendingSizeBytes,
-        originalFileName: doc.pendingOriginalFileName ?? doc.originalFileName,
-        pendingObjectKey: null,
-        pendingContentType: null,
-        pendingSizeBytes: null,
-        pendingUrlIssuedAt: null,
-        pendingOriginalFileName: null,
-      },
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const promoted = await tx.vehicleDocument.updateMany({
+        where: { id: doc.id, userId, deletedAt: null, pendingObjectKey: doc.pendingObjectKey },
+        data: {
+          fileStatus: 'disponible',
+          fileObjectKey: doc.pendingObjectKey,
+          fileContentType: actualType,
+          fileSizeBytes: doc.pendingSizeBytes,
+          originalFileName: doc.pendingOriginalFileName ?? doc.originalFileName,
+          pendingObjectKey: null,
+          pendingContentType: null,
+          pendingSizeBytes: null,
+          pendingUrlIssuedAt: null,
+          pendingOriginalFileName: null,
+        },
+      });
+      if (promoted.count !== 1) return false;
+      if (doc.fileObjectKey && doc.fileObjectKey !== doc.pendingObjectKey) {
+        await this.cleanupOutbox.enqueueObject(tx, userId, doc.fileObjectKey, 'document_file_replaced');
+      }
+      return true;
     });
-    if (changed.count !== 1) {
-      throw new ConflictException({ code: 'DOCUMENT_UPLOAD_SUPERSEDED', message: 'Esta carga ya no es la versión pendiente del documento. Actualiza la pantalla.', details: {} });
+    if (!changed) {
+      throw new ConflictException({
+        code: 'DOCUMENT_UPLOAD_SUPERSEDED',
+        message: 'Esta carga ya no es la versión pendiente del documento. Actualiza la pantalla.',
+        details: {},
+      });
     }
     const updated = await this.findOwnedDocument(userId, doc.id);
-    if (doc.fileObjectKey && doc.fileObjectKey !== updated.fileObjectKey) await this.storage.deleteObject(doc.fileObjectKey);
     return this.documentResponse(updated);
   }
 
