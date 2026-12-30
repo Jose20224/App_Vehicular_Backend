@@ -5,7 +5,8 @@ import type { AppConfigService } from '../../src/config/config.module';
 import type { AccountStorageCleanupService } from '../../src/security/account-storage-cleanup.service';
 
 const USER_ID = '018bcfe5-6800-7abc-8def-0123456789ab';
-const OBJECT_KEY = `users/${USER_ID}/vehicles/018bcfe5-6800-7abc-8def-0123456789ac/photos/file.webp';
+const USER_PREFIX = 'users/018bcfe5-6800-7abc-8def-0123456789ab';
+const OBJECT_KEY = 'users/018bcfe5-6800-7abc-8def-0123456789ab/vehicles/018bcfe5-6800-7abc-8def-0123456789ac/photos/file.webp';
 
 function config(storageMode: 'mock' | 'supabase' = 'supabase') {
   return {
@@ -88,7 +89,7 @@ describe('StorageCleanupOutboxService', () => {
         id: 'task-1',
         user_id: USER_ID,
         bucket_name: 'vehicular-private',
-        object_key: `users/${USER_ID}`,
+        object_key: USER_PREFIX,
         is_prefix: true,
         reason: 'account_deletion',
         attempt_count: 1,
@@ -105,7 +106,7 @@ describe('StorageCleanupOutboxService', () => {
     const result = await service.processPendingBatch(10);
 
     expect(storage.deletePath).toHaveBeenCalledWith(
-      `users/${USER_ID}`,
+      USER_PREFIX,
       true,
       'vehicular-private',
     );

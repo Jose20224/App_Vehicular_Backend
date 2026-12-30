@@ -69,8 +69,12 @@ test('creates a vehicle with a v7 id and actual DTO fields', async ({ page }) =>
   await login(page);
   await page.getByRole('link', { name: 'Registrar mi primer vehículo' }).click();
   await page.getByLabel('Placa', { exact: true }).fill('M123456');
-  await page.getByLabel('Marca', { exact: true }).selectOption('brand-toyota');
-  await page.getByLabel('Modelo', { exact: true }).selectOption('model-hilux');
+  const brandSelect = page.locator('select[name="brand_id"]');
+  await expect(brandSelect.locator('option[value="brand-toyota"]')).toHaveCount(1);
+  await brandSelect.selectOption('brand-toyota');
+  const modelSelect = page.locator('select[name="model_id"]');
+  await expect(modelSelect.locator('option[value="model-hilux"]')).toHaveCount(1);
+  await modelSelect.selectOption('model-hilux');
   await page.getByRole('button', { name: 'Registrar vehículo' }).click();
   await expect(page.getByRole('heading', { name: 'Toyota Hilux', exact: true })).toBeVisible();
   expect(writes[0]).toMatchObject({
