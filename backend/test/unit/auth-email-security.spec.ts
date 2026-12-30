@@ -34,9 +34,27 @@ const baseConfig = {
 
 function createRedisMock() {
   let attempts = 0;
+  let locked = false;
   const client = {
-    exists: jest.fn().mockResolvedValue(0),
+    exists: jest.fn().mockImplementation(async () => locked ? 1 : 0),
     incr: jest.fn().mockImplementation(async () => ++attempts),
+    eval: jest.fn().mockImplementation(async (
+      _script: string,
+      _keyCount: number,
+      _attemptsKey: string,
+      _lockKey: string,
+      lockSeconds: string,
+      maxAttempts: string,
+    ) => {
+      if (locked) return [0, Number(lockSeconds)];
+      attempts += 1;
+      if (attempts >= Number(maxAttempts)) {
+        locked = true;
+        attempts = 0;
+        return [-1, Number(lockSeconds)];
+      }
+      return [attempts, Number(maxAttempts) - attempts];
+    }),
     expire: jest.fn().mockResolvedValue(1),
     set: jest.fn().mockResolvedValue('OK'),
     del: jest.fn().mockResolvedValue(1),
@@ -165,8 +183,14 @@ describe('AuthService — seguridad de correo y contraseña', () => {
 
     await expect(service.loginEmail(dto, request())).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.loginEmail(dto, request())).rejects.toBeInstanceOf(TooManyRequestsException);
-    expect(redis.client.set).toHaveBeenCalledWith(
-      expect.stringContaining('auth:email:login:lock:v1:'), '1', 'EX', 900,
+    expect(redis.client.eval).toHaveBeenCalledTimes(2);
+    expect(redis.client.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('SET', KEYS[2]"),
+      2,
+      expect.stringContaining('auth:email:login:attempts:v1:'),
+      expect.stringContaining('auth:email:login:lock:v1:'),
+      '900',
+      '2',
     );
   });
 });

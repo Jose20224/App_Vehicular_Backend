@@ -38,6 +38,24 @@ if current == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return current
 `;
 
+const EMAIL_LOGIN_FAILURE_SCRIPT = `
+local lockTtl = redis.call('TTL', KEYS[2])
+if lockTtl >= 0 or redis.call('EXISTS', KEYS[2]) == 1 then
+  return {0, math.max(lockTtl, 1)}
+end
+
+local attempts = redis.call('INCR', KEYS[1])
+if attempts == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('SET', KEYS[2], '1', 'EX', ARGV[1])
+  redis.call('DEL', KEYS[1])
+  return {-1, tonumber(ARGV[1])}
+end
+
+return {attempts, math.max(tonumber(ARGV[2]) - attempts, 0)}
+`;
+
 interface OtpMetadata {
   channel: 'sms' | 'whatsapp';
   requested_at: string;
@@ -949,18 +967,25 @@ export class AuthService {
     const lockKey = `auth:email:login:lock:v1:${emailKey}`;
     const maxAttempts = this.config.value.emailLoginMaxFailedAttempts ?? 5;
     const lockSeconds = (this.config.value.emailLoginLockMinutes ?? 15) * 60;
+
     try {
-      const attempts = Number(await this.redis.client.incr(attemptsKey));
-      if (attempts === 1) await this.redis.client.expire(attemptsKey, lockSeconds);
-      if (attempts >= maxAttempts) {
-        await this.redis.client.set(lockKey, '1', 'EX', lockSeconds);
-        await this.redis.client.del(attemptsKey);
-        throw this.emailLoginLocked(lockSeconds);
-      }
+      // Incremento, expiración y activación del bloqueo ocurren en un solo
+      // script Lua para que intentos simultáneos no superen el máximo.
+      const result = await this.redis.client.eval(
+        EMAIL_LOGIN_FAILURE_SCRIPT,
+        2,
+        attemptsKey,
+        lockKey,
+        String(lockSeconds),
+        String(maxAttempts),
+      ) as [number, number];
+      const outcome = Number(result[0]);
+      const remaining = Number(result[1]);
+      if (outcome <= 0) throw this.emailLoginLocked(remaining);
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
         message: 'Correo electrónico o contraseña incorrectos.',
-        details: { attempts_remaining: Math.max(maxAttempts - attempts, 0) },
+        details: { attempts_remaining: remaining },
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
