@@ -26,6 +26,13 @@ enum UserStatus {
   @@map("user_status")
 }
 
+enum AuthEmailTokenPurpose {
+  email_verification
+  password_reset
+
+  @@map("auth_email_token_purpose")
+}
+
 enum WorkshopStatus {
   draft
   pending_verification
@@ -139,6 +146,7 @@ model User {
   status                UserStatus   @default(active)
   phoneVerifiedAt       DateTime?    @map("phone_verified_at") @db.Timestamptz(6)
   emailVerifiedAt       DateTime?    @map("email_verified_at") @db.Timestamptz(6)
+  emailVerificationPreviousStatus UserStatus? @map("email_verification_previous_status")
   lastLoginAt           DateTime?    @map("last_login_at") @db.Timestamptz(6)
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
@@ -148,6 +156,7 @@ model User {
   refreshTokens RefreshToken[]
   deviceTokens  DeviceToken[]
   consentLogs   ConsentLog[]
+  authEmailTokens AuthEmailToken[]
   syncDevices   SyncDevice[]
   vehicles      Vehicle[]
   vehicleDocuments VehicleDocument[]
@@ -1363,4 +1372,20 @@ model AdminAuditLog {
   @@index([actorUserId, createdAt(sort: Desc)], map: "idx_admin_audit_actor_created")
   @@index([resourceType, resourceId, createdAt(sort: Desc)], map: "idx_admin_audit_resource_created")
   @@map("admin_audit_logs")
+}
+
+
+model AuthEmailToken {
+  id         String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String                @map("user_id") @db.Uuid
+  purpose    AuthEmailTokenPurpose
+  tokenHash  Bytes                 @unique(map: "ux_auth_email_tokens_token_hash") @map("token_hash") @db.ByteA
+  expiresAt  DateTime              @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?             @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, consumedAt, expiresAt], map: "ix_auth_email_tokens_user_purpose")
+  @@map("auth_email_tokens")
 }

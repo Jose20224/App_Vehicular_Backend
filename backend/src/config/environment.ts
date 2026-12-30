@@ -6,6 +6,7 @@ export type OtpMode = 'mock' | 'twilio';
 export type DatabaseSslMode = 'disable' | 'require' | 'verify-full';
 export type FcmMode = 'mock' | 'firebase';
 export type AssistanceNotificationMode = 'mock' | 'twilio';
+export type EmailMode = 'mock' | 'resend';
 
 export interface AppEnvironment {
   nodeEnv: NodeEnvironment;
@@ -42,6 +43,14 @@ export interface AppEnvironment {
   otpMaxFailedAttempts: 5;
   otpLockMinutes: number;
   consentPolicyVersion: string;
+  emailMode: EmailMode;
+  resendApiKey?: string;
+  emailFrom?: string;
+  publicAppUrl: string;
+  emailVerificationTtlSeconds: number;
+  passwordResetTtlSeconds: number;
+  emailLoginMaxFailedAttempts: number;
+  emailLoginLockMinutes: number;
   twilioAccountSid?: string;
   twilioAuthToken?: string;
   twilioVerifyServiceSid?: string;
@@ -229,6 +238,24 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     if (!source.TWILIO_VERIFY_SERVICE_SID?.trim()) errors.push('OTP_MODE=twilio exige TWILIO_VERIFY_SERVICE_SID.');
   }
 
+  const emailMode = (normalizedSource.EMAIL_MODE?.trim() || (nodeEnv === 'production' ? 'resend' : 'mock')) as EmailMode;
+  if (!['mock', 'resend'].includes(emailMode)) errors.push('EMAIL_MODE debe ser mock o resend.');
+  const resendApiKey = normalizedSource.RESEND_API_KEY?.trim() || undefined;
+  const emailFrom = normalizedSource.EMAIL_FROM?.trim() || undefined;
+  const publicAppUrl = normalizedSource.PUBLIC_APP_URL?.trim() || 'http://localhost:5173';
+  if (!isUrl(publicAppUrl, ['http:', 'https:'])) errors.push('PUBLIC_APP_URL debe ser una URL HTTP/HTTPS válida.');
+  if (emailFrom && (/[\r\n]/.test(emailFrom) || !emailFrom.includes('@'))) {
+    errors.push('EMAIL_FROM debe ser una dirección o nombre de remitente válido.');
+  }
+  if (emailMode === 'resend') {
+    if (!resendApiKey || resendApiKey.length < 20) errors.push('EMAIL_MODE=resend exige RESEND_API_KEY válido.');
+    if (!emailFrom) errors.push('EMAIL_MODE=resend exige EMAIL_FROM.');
+  }
+  if (nodeEnv === 'production') {
+    if (emailMode !== 'resend') errors.push('Producción exige EMAIL_MODE=resend.');
+    if (!publicAppUrl.startsWith('https://')) errors.push('Producción exige PUBLIC_APP_URL HTTPS.');
+  }
+
   const jwtAccessSecret = required(normalizedSource, 'JWT_ACCESS_SECRET', errors);
   const jwtRefreshSecret = required(normalizedSource, 'JWT_REFRESH_SECRET', errors);
   if (jwtAccessSecret.length < 32) errors.push('JWT_ACCESS_SECRET debe tener al menos 32 caracteres.');
@@ -331,6 +358,14 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
   if (nodeEnv === 'production' && assistanceNotificationMode !== 'twilio') errors.push('Producción exige ASSISTANCE_NOTIFICATION_MODE=twilio.');
   if (nodeEnv === 'production' && (!publicApiBaseUrl || !publicApiBaseUrl.startsWith('https://'))) errors.push('Producción exige PUBLIC_API_BASE_URL HTTPS para enlaces seguros de proveedor.');
   const otpLockMinutes = integer(source, 'OTP_LOCK_MINUTES', errors, 1, 60);
+  const emailVerificationTtlSeconds = source.EMAIL_VERIFICATION_TTL_SECONDS?.trim()
+    ? integer(source, 'EMAIL_VERIFICATION_TTL_SECONDS', errors, 300, 604800) : 86400;
+  const passwordResetTtlSeconds = source.PASSWORD_RESET_TTL_SECONDS?.trim()
+    ? integer(source, 'PASSWORD_RESET_TTL_SECONDS', errors, 300, 86400) : 3600;
+  const emailLoginMaxFailedAttempts = source.EMAIL_LOGIN_MAX_FAILED_ATTEMPTS?.trim()
+    ? integer(source, 'EMAIL_LOGIN_MAX_FAILED_ATTEMPTS', errors, 3, 10) : 5;
+  const emailLoginLockMinutes = source.EMAIL_LOGIN_LOCK_MINUTES?.trim()
+    ? integer(source, 'EMAIL_LOGIN_LOCK_MINUTES', errors, 1, 60) : 15;
   const maxVehiclesPerUser = source.MAX_VEHICLES_PER_USER?.trim()
     ? integer(source, 'MAX_VEHICLES_PER_USER', errors, 1, 100)
     : 10;
@@ -406,6 +441,14 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     otpMaxFailedAttempts: otpMaxFailedAttemptsRaw as 5,
     otpLockMinutes,
     consentPolicyVersion,
+    emailMode,
+    resendApiKey,
+    emailFrom,
+    publicAppUrl,
+    emailVerificationTtlSeconds,
+    passwordResetTtlSeconds,
+    emailLoginMaxFailedAttempts,
+    emailLoginLockMinutes,
     twilioAccountSid: source.TWILIO_ACCOUNT_SID?.trim() || undefined,
     twilioAuthToken: source.TWILIO_AUTH_TOKEN?.trim() || undefined,
     twilioVerifyServiceSid: source.TWILIO_VERIFY_SERVICE_SID?.trim() || undefined,

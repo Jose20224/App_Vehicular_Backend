@@ -307,3 +307,15 @@ Endpoints activos: `GET /api/v1/catalogs/status`, `GET /api/v1/catalogs/:name`, 
 Se añadió la migración incremental `20261104160000_emergency_verification_hardening`: cualquier cambio en teléfono, categoría, cobertura o procedencia de un número de emergencia invalida la verificación previa también en SQL directo. El servicio permite revalidar explícitamente en la misma transacción mediante un segundo `UPDATE`.
 
 B6 HTTP performance probe (prepared, not executed): `test/performance/b6-workshop-search.k6.js`.
+
+
+## Autenticación por correo (seguridad)
+
+El alta por correo requiere verificación antes de habilitar la sesión. El contrato y los errores están en [docs/auth-contract.md](../docs/auth-contract.md).
+
+Endpoints:
+- `POST /api/v1/auth/email/verification/request` y `POST /api/v1/auth/email/verification/confirm`.
+- `POST /api/v1/auth/email/password-reset/request` y `POST /api/v1/auth/email/password-reset/confirm`.
+- `POST /api/v1/auth/email/password/change` (requiere Bearer).
+
+En producción configura `EMAIL_MODE=resend`, `RESEND_API_KEY`, `EMAIL_FROM` con un dominio verificado y `PUBLIC_APP_URL` HTTPS. Desarrollo utiliza `EMAIL_MODE=mock` y devuelve enlaces de depuración únicamente fuera de producción.

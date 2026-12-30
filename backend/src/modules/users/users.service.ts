@@ -519,6 +519,7 @@ export class UsersService {
           updatedAt: now,
           passwordHash: null,
           emailVerifiedAt: null,
+          emailVerificationPreviousStatus: null,
           phoneCiphertext: null,
           phoneNonce: null,
           phoneTag: null,

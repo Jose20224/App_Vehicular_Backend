@@ -551,6 +551,18 @@ async function main() {
     }
 
     await admin.query('DROP TABLE public._test_sync_ready');
+    const authEmailRollbackSql = require('node:fs').readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261230100000_auth_email_security/rollback.sql'),
+      'utf8',
+    );
+    await admin.query(authEmailRollbackSql);
+    const authEmailAfterRollback = await admin.query(`
+      SELECT to_regclass('public.auth_email_tokens') IS NULL AS tokens
+    `);
+    if (!authEmailAfterRollback.rows[0].tokens) {
+      throw new Error('La reversa de auth_email_security no retiró la tabla de tokens.');
+    }
+
     const b1RollbackSql = require('node:fs').readFileSync(
       path.join(ROOT, 'prisma/migrations/20261103110000_auth_users/rollback.sql'),
       'utf8',
