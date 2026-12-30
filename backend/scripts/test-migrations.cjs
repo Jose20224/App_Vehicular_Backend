@@ -29,6 +29,7 @@ async function main() {
   let rollbackAdmin;
   let rollbackDatabaseCreated = false;
   let rollbackTempDir;
+  let rollbackConfigPath;
   try {
     container = await new GenericContainer('postgis/postgis:16-3.5')
       .withEnvironment({
@@ -558,9 +559,17 @@ async function main() {
     const rollbackMigrationUrl =
       `postgresql://app_migrator:${MIGRATOR_PASSWORD}@${host}:${port}/vehicular_rollback_test?schema=public`;
     const cli = path.join(ROOT, 'node_modules', 'prisma', 'build', 'index.js');
-    execFileSync(process.execPath, [
-      cli, 'migrate', 'deploy', '--schema', path.join(rollbackTempDir, 'schema.prisma'),
-    ], {
+    rollbackConfigPath = path.join(ROOT, 'prisma.config.rollback.tmp.ts');
+    fs.writeFileSync(rollbackConfigPath, [
+      "import { defineConfig } from 'prisma/config';",
+      'export default defineConfig({',
+      `  schema: ${JSON.stringify(path.join(rollbackTempDir, 'schema.prisma'))},`,
+      `  migrations: { path: ${JSON.stringify(rollbackMigrationsDir)} },`,
+      '  datasource: { url: process.env.DATABASE_MIGRATION_URL },',
+      '});',
+      '',
+    ].join('\\n'));
+    execFileSync(process.execPath, [cli, 'migrate', 'deploy', '--config', rollbackConfigPath], {
       cwd: ROOT,
       stdio: 'inherit',
       env: { ...process.env, NODE_ENV: 'test', DATABASE_MIGRATION_URL: rollbackMigrationUrl },
@@ -670,6 +679,7 @@ async function main() {
       await admin.query('DROP DATABASE IF EXISTS vehicular_rollback_test WITH (FORCE)').catch(() => undefined);
     }
     if (rollbackTempDir) fs.rmSync(rollbackTempDir, { recursive: true, force: true });
+    if (rollbackConfigPath) fs.rmSync(rollbackConfigPath, { force: true });
     if (admin) await admin.end().catch(() => undefined);
     if (container) await container.stop().catch(() => undefined);
   }
