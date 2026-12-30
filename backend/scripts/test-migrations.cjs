@@ -553,6 +553,7 @@ async function main() {
       '20261104130000_reminders_notifications',
       '20261104150000_emergency_catalogs',
       '20261104160000_emergency_verification_hardening',
+      '20261109100000_b5s_offline_sync',
       '20261230140000_durable_storage_cleanup_and_maintenance',
     ];
     for (const migrationName of rollbackMigrationNames) {
@@ -597,6 +598,20 @@ async function main() {
     if (!storageCleanupAfterRollback.rows[0].outbox_removed
       || !storageCleanupAfterRollback.rows[0].photo_timestamp_removed) {
       throw new Error('La reversa de durable_storage_cleanup_and_maintenance no retiró sus objetos.');
+    }
+
+    const b5sRollbackSql = fs.readFileSync(
+      path.join(ROOT, 'prisma/migrations/20261109100000_b5s_offline_sync/rollback.sql'), 'utf8',
+    );
+    await rollbackAdmin.query(b5sRollbackSql);
+    const b5sAfterRollback = await rollbackAdmin.query(`
+      SELECT
+        to_regclass('public.processed_mutations') IS NULL AS mutations,
+        to_regclass('public.sync_bootstraps') IS NULL AS bootstraps,
+        to_regclass('public.sync_channel_states') IS NULL AS channels
+    `);
+    if (Object.values(b5sAfterRollback.rows[0]).some((exists) => exists !== true)) {
+      throw new Error('La reversa B5S no retiró las tablas de sincronización offline.');
     }
 
     const b51RollbackSql = fs.readFileSync(
