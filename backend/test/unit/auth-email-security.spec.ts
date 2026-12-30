@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { TooManyRequestsException } from '../../src/common/exceptions/too-many-requests.exception';
 import { scryptSync } from 'node:crypto';
 import type { Request } from 'express';
@@ -193,4 +193,189 @@ describe('AuthService — seguridad de correo y contraseña', () => {
       '2',
     );
   });
+
+  it('normaliza el correo y rechaza una cuenta duplicada antes de cifrar o crear registros', async () => {
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue({ id: 'existing-user' }) },
+      $transaction: jest.fn(),
+    } as unknown as PrismaService;
+    const crypto = {
+      blindIndex: jest.fn().mockResolvedValue({ digest: Buffer.alloc(32, 1), keyVersion: 'test-hmac' }),
+      encrypt: jest.fn(),
+    } as unknown as FieldCryptoService;
+    const service = new AuthService(
+      prisma, createRedisMock(), {} as JwtService, baseConfig, crypto, {} as OtpProvider,
+    );
+
+    await expect(service.registerEmail({
+      email: '  Persona@Example.COM ',
+      password: 'UnaClaveSeguraDeDoce',
+      display_name: 'Persona',
+      device_id: deviceId,
+      platform: 'android',
+      app_version: '0.1.2',
+      consent: { accepted: true, policy_version: 'privacy-2026-11-v1' },
+    }, request())).rejects.toBeInstanceOf(ConflictException);
+
+    expect(crypto.blindIndex).toHaveBeenCalledWith(email, 'users.email');
+    expect(crypto.encrypt).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('inicia sesión con correo verificado, registra el dispositivo y emite tokens', async () => {
+    const salt = '00112233445566778899aabbccddeeff';
+    const passwordHash = scryptSync('ClaveValida123', salt, 64).toString('hex');
+    const user = {
+      id: 'user-1',
+      passwordHash: `${salt}:${passwordHash}`,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      role: 'user',
+      displayName: 'Persona',
+      createdAt: new Date(),
+    };
+    const tx = {
+      user: { update: jest.fn().mockResolvedValue({}) },
+      syncDevice: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      refreshToken: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(user) },
+      consentLog: { findFirst: jest.fn().mockResolvedValue({ id: 'consent-1' }) },
+      $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
+    } as unknown as PrismaService;
+    const crypto = {
+      blindIndex: jest.fn().mockResolvedValue({ digest: Buffer.alloc(32, 1), keyVersion: 'test-hmac' }),
+    } as unknown as FieldCryptoService;
+    const jwt = {
+      signAsync: jest.fn()
+        .mockResolvedValueOnce('refresh.jwt.token')
+        .mockResolvedValueOnce('access.jwt.token'),
+    } as unknown as JwtService;
+    const redis = createRedisMock();
+    const service = new AuthService(prisma, redis, jwt, baseConfig, crypto, {} as OtpProvider);
+
+    const result = await service.loginEmail({
+      email: '  PERSONA@EXAMPLE.COM ',
+      password: 'ClaveValida123',
+      device_id: deviceId,
+      platform: 'android',
+      app_version: '0.1.2',
+    }, request());
+
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ deletedAt: null }),
+    }));
+    expect(tx.syncDevice.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        id: deviceId,
+        userId: 'user-1',
+        platform: 'android',
+        clientVersion: '0.1.2',
+      }),
+    }));
+    expect(tx.refreshToken.create).toHaveBeenCalledOnce();
+    expect(redis.client.del).toHaveBeenCalledWith(
+      expect.stringContaining('auth:email:login:attempts:v1:'),
+      expect.stringContaining('auth:email:login:lock:v1:'),
+    );
+    expect(result).toMatchObject({
+      is_new_user: false,
+      user: { id: 'user-1', email, display_name: 'Persona' },
+      tokens: {
+        access_token: 'access.jwt.token',
+        refresh_token: 'refresh.jwt.token',
+        token_type: 'Bearer',
+        expires_in: 900,
+        refresh_expires_in: 2592000,
+      },
+    });
+  });
+
+  it('rechaza el acceso de una cuenta pendiente de verificación aunque la contraseña sea correcta', async () => {
+    const salt = '00112233445566778899aabbccddeeff';
+    const passwordHash = scryptSync('ClaveValida123', salt, 64).toString('hex');
+    const prisma = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'user-pending',
+          passwordHash: `${salt}:${passwordHash}`,
+          status: 'pending_verification',
+          emailVerifiedAt: null,
+          role: 'user',
+          displayName: 'Persona',
+          createdAt: new Date(),
+        }),
+      },
+      consentLog: { findFirst: jest.fn() },
+      $transaction: jest.fn(),
+    } as unknown as PrismaService;
+    const crypto = {
+      blindIndex: jest.fn().mockResolvedValue({ digest: Buffer.alloc(32, 1), keyVersion: 'test-hmac' }),
+    } as unknown as FieldCryptoService;
+    const service = new AuthService(
+      prisma, createRedisMock(), {} as JwtService, baseConfig, crypto, {} as OtpProvider,
+    );
+
+    let thrown: unknown;
+    try {
+      await service.loginEmail({
+        email, password: 'ClaveValida123', device_id: deviceId, platform: 'android',
+      }, request());
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(ForbiddenException);
+    expect((thrown as ForbiddenException).getResponse()).toMatchObject({
+      code: 'EMAIL_NOT_VERIFIED',
+    });
+    expect(prisma.consentLog.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('devuelve credenciales genéricas cuando la contraseña no coincide', async () => {
+    const salt = '00112233445566778899aabbccddeeff';
+    const passwordHash = scryptSync('ClaveCorrecta123', salt, 64).toString('hex');
+    const prisma = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          passwordHash: `${salt}:${passwordHash}`,
+          status: 'active',
+          emailVerifiedAt: new Date(),
+        }),
+      },
+      consentLog: { findFirst: jest.fn() },
+      $transaction: jest.fn(),
+    } as unknown as PrismaService;
+    const crypto = {
+      blindIndex: jest.fn().mockResolvedValue({ digest: Buffer.alloc(32, 1), keyVersion: 'test-hmac' }),
+    } as unknown as FieldCryptoService;
+    const redis = createRedisMock();
+    const service = new AuthService(
+      prisma, redis, {} as JwtService, baseConfig, crypto, {} as OtpProvider,
+    );
+
+    let thrown: unknown;
+    try {
+      await service.loginEmail({
+        email, password: 'OtraClave123', device_id: deviceId, platform: 'android',
+      }, request());
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(UnauthorizedException);
+    expect((thrown as UnauthorizedException).getResponse()).toMatchObject({
+      code: 'INVALID_CREDENTIALS',
+    });
+    expect(redis.client.eval).toHaveBeenCalledOnce();
+    expect(prisma.consentLog.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
 });
