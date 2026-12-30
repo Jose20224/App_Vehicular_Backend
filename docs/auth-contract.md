@@ -174,11 +174,15 @@ Requiere `Authorization: Bearer <access_token>`. Devuelve perfil propio: `id`, `
 
 Permite actualizar únicamente `display_name`. El correo de acceso es de solo lectura y no se cambia hasta tener un flujo de verificación de la nueva dirección. El teléfono, rol, estado e IDs no se modifican por esta ruta. Un body sin `display_name` devuelve `400 EMPTY_PROFILE_UPDATE`.
 
-**Importante:** la autenticación email/password está implementada, pero la verificación real de la dirección aún no. Actualmente el registro asigna `email_verified_at` sin enviar confirmación. Es un bloqueo de seguridad previo a piloto externo.
+El registro por correo queda pendiente de verificación: no concede sesión hasta consumir el enlace de confirmación. `email_verified_at` se establece al completar esa verificación y el inicio de sesión rechaza cuentas que aún no la han completado.
 
 ## 7. Registrar token FCM del dispositivo
 
-`POST /api/v1/me/devices` — `200 OK` (operación de registro/rotación idempotente por token).
+`GET /api/v1/me/devices` lista los dispositivos activos del titular; no expone tokens FCM ni refresh tokens.
+
+`DELETE /api/v1/me/devices/:id` revoca un dispositivo propio, sus refresh tokens y el token FCM asociado.
+
+`POST /api/v1/me/devices` — `200 OK` (registro/rotación idempotente del token FCM; solo Android/iOS).
 
 Request:
 
