@@ -77,8 +77,8 @@ describe('StorageCleanupOutboxService', () => {
 
     expect(createMany).toHaveBeenCalledTimes(2);
     expect(insertedKeys).toEqual([
-      `users/${USER_ID}`,
-      `exports/${USER_ID}`,
+      'users/018bcfe5-6800-7abc-8def-0123456789ab',
+      'exports/018bcfe5-6800-7abc-8def-0123456789ab',
     ]);
   });
 
