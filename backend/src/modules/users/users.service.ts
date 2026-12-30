@@ -503,6 +503,10 @@ export class UsersService {
         },
       });
       // ConsentLog es append-only salvo esta operación de anonimización autorizada.
+      await tx.authEmailToken.updateMany({
+        where: { userId, consumedAt: null },
+        data: { consumedAt: now },
+      });
       await tx.consentLog.updateMany({
         where: { userId, OR: [{ ipCiphertext: { not: null } }, { userAgentCiphertext: { not: null } }] },
         data: {

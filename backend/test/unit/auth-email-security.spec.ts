@@ -134,13 +134,18 @@ describe('AuthService — seguridad de correo y contraseña', () => {
     const crypto = {
       blindIndex: jest.fn().mockResolvedValue({ digest: Buffer.alloc(32, 1), keyVersion: 'test-hmac' }),
     } as unknown as FieldCryptoService;
+    const redis = createRedisMock();
     const service = new AuthService(
-      prisma, createRedisMock(), {} as JwtService, baseConfig, crypto, {} as OtpProvider,
+      prisma, redis, {} as JwtService, baseConfig, crypto, {} as OtpProvider,
     );
 
     await expect(service.loginEmail({
       email, password: 'ClaveAnterior123', device_id: deviceId, platform: 'android',
     }, request())).rejects.toBeInstanceOf(ForbiddenException);
+    expect(redis.client.del).toHaveBeenCalledWith(
+      expect.stringContaining('auth:email:login:attempts:v1:'),
+      expect.stringContaining('auth:email:login:lock:v1:'),
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

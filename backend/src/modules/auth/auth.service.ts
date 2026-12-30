@@ -537,7 +537,9 @@ export class AuthService {
 
   private verifyPassword(password: string, stored: string): boolean {
     const [salt, storedHash] = stored.split(':');
-    if (!salt || !storedHash) return false;
+    if (!salt || !/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(storedHash ?? '')) {
+      return false;
+    }
     const hash = scryptSync(password, salt, 64).toString('hex');
     return timingSafeEqual(Buffer.from(storedHash, 'hex'), Buffer.from(hash, 'hex'));
   }
@@ -1010,6 +1012,8 @@ export class AuthService {
     if (!user || !user.passwordHash || !this.verifyPassword(dto.password, user.passwordHash)) {
       return this.rejectEmailLogin(emailKey);
     }
+    await this.clearEmailLoginFailures(emailKey);
+
     if (user.status === 'deletion_pending' || user.status === 'deleted') throw new ConflictException({
       code: 'ACCOUNT_DELETION_PENDING',
       message: 'La cuenta está en proceso de eliminación.',
@@ -1113,7 +1117,6 @@ export class AuthService {
         user: { id: user.id, email, display_name: user.displayName, role: user.role, created_at: user.createdAt },
       };
     });
-    await this.clearEmailLoginFailures(emailKey);
     return result;
   }
 
