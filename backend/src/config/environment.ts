@@ -75,6 +75,7 @@ export interface AppEnvironment {
   firebaseProjectId?: string;
   appAndroidMinVersionCode: number;
   appAndroidForceUpdate: boolean;
+  githubReleasesToken?: string;
 }
 
 const REQUIRED_ENVIRONMENT_VARIABLES = [
@@ -412,6 +413,7 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     errors.push('APP_ANDROID_FORCE_UPDATE solo acepta true o false.');
   }
   const appAndroidForceUpdate = appAndroidForceUpdateRaw === 'true';
+  const githubReleasesToken = source.GITHUB_RELEASES_TOKEN?.trim() || undefined;
 
   // La monetización permanece deshabilitada hasta que se apruebe esa etapa del producto.
   const monetizationEnabledRaw = normalizedSource.MONETIZATION_ENABLED?.trim().toLowerCase();
@@ -487,5 +489,6 @@ export function validateEnvironment(source: NodeJS.ProcessEnv): AppEnvironment {
     firebaseProjectId,
     appAndroidMinVersionCode,
     appAndroidForceUpdate,
+    githubReleasesToken,
   };
 }

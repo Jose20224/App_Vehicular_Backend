@@ -101,6 +101,27 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm test
+      - name: Instalar Chromium para Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Pruebas E2E frontend
+        run: npm run test:e2e
       - run: npm run build
       - name: Sincronizar Capacitor Android
         run: NODE_OPTIONS=--experimental-strip-types npx cap sync android
+      - name: Configurar JDK 21 para Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+      - name: Compilar APK Android Debug
+        working-directory: frontend/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon

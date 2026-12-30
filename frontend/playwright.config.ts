@@ -1,4 +1,11 @@
 import { defineConfig } from '@playwright/test';
+
+const chromePath =
+  process.env.CHROME_PATH ||
+  (process.platform === 'win32'
+    ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+    : undefined);
+
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: false,
@@ -8,8 +15,7 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:5173',
     viewport: { width: 390, height: 844 },
     launchOptions: {
-      executablePath:
-        process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      ...(chromePath ? { executablePath: chromePath } : {}),
       args: ['--no-sandbox'],
     },
     screenshot: 'only-on-failure',
