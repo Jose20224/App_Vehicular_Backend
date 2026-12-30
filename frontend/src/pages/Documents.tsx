@@ -82,11 +82,13 @@ export function DocumentForm() {
 }
 export function DocumentDetail() {
   const { id } = useParams();
-  const query = useApiQuery<DocumentRecord>(`/documents/${id}`);
+  const navigate = useNavigate();
+  const query = useApiQuery<DocumentRecord>('/documents/' + id);
   const action = useAction();
   const cache = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [editing, setEditing] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [download, setDownload] = useState<string>();
   return (
     <Page title={query.data?.title || 'Mi documento'}>
@@ -104,6 +106,10 @@ export function DocumentDetail() {
             </div>
             <div className="facts">
               <div>
+                <small>Emisor</small>
+                <strong>{query.data.issuer_name || 'No especificado'}</strong>
+              </div>
+              <div>
                 <small>Válido desde</small>
                 <strong>{date(query.data.valid_from)}</strong>
               </div>
@@ -116,7 +122,7 @@ export function DocumentDetail() {
               title="Archivo adjunto"
               subtitle={
                 query.data.file_status === 'disponible'
-                  ? 'Disponible para descargar'
+                  ? (query.data.original_file_name || 'Disponible para descargar')
                   : 'Todavía no has adjuntado un archivo'
               }
             >
@@ -130,11 +136,10 @@ export function DocumentDetail() {
                   onClick={() =>
                     void action.run(async () => {
                       const data = await api<{ download_url: string; simulated?: boolean }>(
-                        `/documents/${id}/download-url`,
+                        '/documents/' + id + '/download-url',
                         { method: 'POST' },
                       );
-                      if (data.simulated)
-                        throw new Error('El almacenamiento está en modo simulado.');
+                      if (data.simulated) throw new Error('El almacenamiento está en modo simulado.');
                       setDownload(data.download_url);
                     })
                   }
@@ -151,6 +156,45 @@ export function DocumentDetail() {
                     Abrir documento
                   </a>
                 )}
+                <button
+                  className="text-button full"
+                  disabled={action.pending}
+                  onClick={() => {
+                    setFile(null);
+                    setReplacing(!replacing);
+                  }}
+                >
+                  {replacing ? 'Cancelar reemplazo' : 'Reemplazar archivo'}
+                </button>
+                {replacing && (
+                  <form
+                    className="card stack"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void action.run(async () => {
+                        if (!file) throw new Error('Selecciona el nuevo archivo.');
+                        await uploadDocument(id!, file, true);
+                        await cache.invalidateQueries({ queryKey: ['api'] });
+                        setFile(null);
+                        setReplacing(false);
+                        setDownload(undefined);
+                      });
+                    }}
+                  >
+                    <label>
+                      Nuevo archivo
+                      <input
+                        key="replacement-file-input"
+                        type="file"
+                        accept="application/pdf,image/jpeg,image/png,image/heic,.heic"
+                        required
+                        onChange={(e) => setFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                    <small>PDF, JPG, PNG o HEIC · Máximo 10 MB. El archivo actual seguirá disponible hasta verificar el nuevo.</small>
+                    <Submit pending={action.pending}>Reemplazar y verificar</Submit>
+                  </form>
+                )}
               </>
             ) : (
               <form
@@ -161,12 +205,14 @@ export function DocumentDetail() {
                     if (!file) throw new Error('Selecciona un archivo.');
                     await uploadDocument(id!, file);
                     await cache.invalidateQueries({ queryKey: ['api'] });
+                    setFile(null);
                   });
                 }}
               >
                 <label>
                   Adjuntar archivo
                   <input
+                    key="initial-file-input"
                     type="file"
                     accept="application/pdf,image/jpeg,image/png,image/heic,.heic"
                     required
@@ -177,8 +223,12 @@ export function DocumentDetail() {
                 <Submit pending={action.pending}>Subir y verificar</Submit>
               </form>
             )}
-            <button className="text-button full" onClick={() => setEditing(!editing)}>
-              Editar fecha o título
+            <button
+              className="text-button full"
+              disabled={action.pending}
+              onClick={() => setEditing(!editing)}
+            >
+              {editing ? 'Cancelar edición' : 'Editar datos del documento'}
             </button>
             {editing && (
               <form
@@ -186,13 +236,13 @@ export function DocumentDetail() {
                 onSubmit={(e) => {
                   const f = formValues(e);
                   void action.run(async () => {
-                    await api(`/documents/${id}`, {
-                      method: 'PATCH',
-                      body: {
-                        title: f.title,
-                        ...(f.valid_until ? { valid_until: f.valid_until } : {}),
-                      },
-                    });
+                    const body: Record<string, unknown> = {
+                      title: f.title,
+                      valid_from: f.valid_from || (query.data!.insurance_policy_id ? query.data!.valid_from : null),
+                      valid_until: f.valid_until || (query.data!.insurance_policy_id ? query.data!.valid_until : null),
+                    };
+                    if (!query.data!.insurance_policy_id) body.issuer_name = f.issuer_name || null;
+                    await api('/documents/' + id, { method: 'PATCH', body });
                     await cache.invalidateQueries({ queryKey: ['api'] });
                     setEditing(false);
                   });
@@ -202,17 +252,58 @@ export function DocumentDetail() {
                   Título
                   <input name="title" required maxLength={120} defaultValue={query.data.title} />
                 </label>
+                {!query.data.insurance_policy_id && (
+                  <label>
+                    Emisor
+                    <input
+                      name="issuer_name"
+                      maxLength={120}
+                      defaultValue={query.data.issuer_name || ''}
+                      placeholder="Institución emisora"
+                    />
+                  </label>
+                )}
+                <label>
+                  Válido desde
+                  <input
+                    type="date"
+                    name="valid_from"
+                    required={Boolean(query.data.insurance_policy_id)}
+                    defaultValue={query.data.valid_from || ''}
+                  />
+                </label>
                 <label>
                   Vencimiento
                   <input
                     type="date"
                     name="valid_until"
+                    required={Boolean(query.data.insurance_policy_id)}
                     defaultValue={query.data.valid_until || ''}
                   />
                 </label>
-                <Submit pending={action.pending} />
+                {query.data.insurance_policy_id && (
+                  <small>Las fechas se actualizan también en la póliza vinculada. El emisor se administra desde el registro de la aseguradora.</small>
+                )}
+                <Submit pending={action.pending}>Guardar cambios</Submit>
               </form>
             )}
+            <button
+              className="button danger full"
+              disabled={action.pending}
+              onClick={() => {
+                const message = query.data!.insurance_policy_id
+                  ? '¿Eliminar este documento? La póliza vinculada también se quitará del historial activo y se cancelarán sus recordatorios.'
+                  : '¿Eliminar este documento? Se cancelarán sus recordatorios y se intentará retirar el archivo almacenado.';
+                if (!window.confirm(message)) return;
+                void action.run(async () => {
+                  await api('/documents/' + id, { method: 'DELETE' });
+                  await cache.invalidateQueries({ queryKey: ['api'] });
+                  navigate('/vehiculos/' + query.data!.vehicle_id, { replace: true });
+                });
+              }}
+            >
+              Eliminar documento
+            </button>
           </>
         )
       )}

@@ -127,7 +127,7 @@ export async function api<T>(
     throw error;
   }
 }
-export async function uploadDocument(id: string, file: File) {
+export async function uploadDocument(id: string, file: File, replaceFile = false) {
   const contentType = file.type || (/\.heic$/i.test(file.name) ? 'image/heic' : '');
   if (!['application/pdf', 'image/jpeg', 'image/png', 'image/heic'].includes(contentType))
     throw new Error('Solo se aceptan PDF, JPG, PNG y HEIC.');
@@ -139,7 +139,7 @@ export async function uploadDocument(id: string, file: File) {
     simulated?: boolean;
   }>(`/documents/${id}/upload-url`, {
     method: 'POST',
-    body: { content_type: contentType, size_bytes: file.size, file_name: file.name },
+    body: { content_type: contentType, size_bytes: file.size, file_name: file.name, ...(replaceFile ? { replace_file: true } : {}) },
   });
   if (signed.simulated)
     throw new Error(

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -46,6 +46,14 @@ export class DocumentsController {
   @ApiOperation({ summary: 'Editar datos y fecha de vencimiento; reemplaza la programación de recordatorios.' })
   update(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateVehicleDocumentDto) {
     return this.documents.update(user.id, id, dto);
+  }
+
+  @Delete('documents/:id')
+  @HttpCode(HttpStatus.OK)
+  @ResourceOwner('vehicle_document')
+  @ApiOperation({ summary: 'Eliminar un documento propio mediante borrado lógico y cancelar sus recordatorios.' })
+  remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.documents.delete(user.id, id);
   }
 
   @Post('documents/:id/upload-url')

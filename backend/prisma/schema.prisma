@@ -601,6 +601,7 @@ model VehicleDocument {
   fileStatus         DocumentFileStatus @default(pendiente_subida) @map("file_status")
   fileObjectKey      String?            @map("file_object_key") @db.VarChar(700)
   pendingObjectKey   String?            @map("pending_object_key") @db.VarChar(700)
+  pendingOriginalFileName String?        @map("pending_original_file_name") @db.VarChar(255)
   pendingContentType String?            @map("pending_content_type") @db.VarChar(100)
   pendingSizeBytes   BigInt?            @map("pending_size_bytes")
   pendingUrlIssuedAt DateTime?          @map("pending_url_issued_at") @db.Timestamptz(6)

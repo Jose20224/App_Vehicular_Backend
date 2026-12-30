@@ -24,10 +24,13 @@ export interface Vehicle {
 }
 export interface DocumentRecord {
   id: string;
+  vehicle_id: string;
   title: string;
   document_type: string;
+  issuer_name: string | null;
   valid_from: string | null;
   valid_until: string | null;
+  original_file_name?: string | null;
   status: string | null;
   file_status: string;
   insurance_policy_id?: string | null;
