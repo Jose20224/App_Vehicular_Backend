@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { ErrorNotice, Icon, Submit, useAction } from '../ui';
@@ -8,6 +8,7 @@ export function VerifyEmail() {
   const token = params.get('token');
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('Estamos verificando tu correo…');
+  const verificationRequest = useRef<{ token: string; promise: Promise<{ message: string }> } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -16,11 +17,22 @@ export function VerifyEmail() {
       setMessage('El enlace no contiene un token de verificación.');
       return () => { active = false; };
     }
-    void api<{ message: string }>('/auth/email/verification/confirm', {
-      method: 'POST',
-      public: true,
-      body: { token },
-    }).then((result) => {
+
+    // React StrictMode monta el efecto dos veces en desarrollo. Compartir la
+    // misma promesa evita consumir el token una vez y mostrar un falso error
+    // en la segunda ejecución.
+    if (!verificationRequest.current || verificationRequest.current.token !== token) {
+      verificationRequest.current = {
+        token,
+        promise: api<{ message: string }>('/auth/email/verification/confirm', {
+          method: 'POST',
+          public: true,
+          body: { token },
+        }),
+      };
+    }
+
+    void verificationRequest.current.promise.then((result) => {
       if (!active) return;
       setStatus('success');
       setMessage(result.message);
