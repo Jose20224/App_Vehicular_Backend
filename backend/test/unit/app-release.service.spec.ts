@@ -359,6 +359,11 @@ describe('AppReleaseService', () => {
     const fetchMock = jest.fn();
     const fixture = makeRelease('0.2.0', 2);
     fixture.release.tag_name = 'v0.1.9';
+    const manifestAsset = fixture.release.assets.find((asset) => asset.name === 'latest-android.json');
+    if (manifestAsset) {
+      manifestAsset.browser_download_url =
+        `https://github.com/${GITHUB_REPOSITORY}/releases/download/v0.1.9/latest-android.json`;
+    }
     fetchMock
       .mockResolvedValueOnce(jsonResponse([fixture.release]))
       .mockResolvedValueOnce(jsonResponse(fixture.manifest));

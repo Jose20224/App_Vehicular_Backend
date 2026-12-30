@@ -64,6 +64,7 @@ function createHarness() {
       findFirst: jest.fn().mockResolvedValue(null),
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn().mockResolvedValue(record),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     vehicleBrand: { findFirst: jest.fn() },
     vehicleModel: { findFirst: jest.fn() },
@@ -174,7 +175,7 @@ describe('VehiclesService', () => {
   });
 
   it('guarda metadatos pendientes y entrega URL firmada sin exponer la key S3', async () => {
-    const { service, prisma, storage } = createHarness();
+    const { service, prisma, tx, storage } = createHarness();
     storage.createUploadUrl.mockResolvedValue({
       url: 'https://s3.example.invalid/signed',
       expiresInSeconds: 300,
@@ -189,14 +190,14 @@ describe('VehiclesService', () => {
 
     expect(result).toEqual(expect.objectContaining({ vehicle_id: VEHICLE_ID, photo_status: 'pending_upload' }));
     expect(result).not.toHaveProperty('object_key');
-    expect(prisma.vehicle.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(tx.vehicle.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: VEHICLE_ID, userId: USER_ID, deletedAt: null },
       data: expect.objectContaining({ photoStatus: 'pending_upload', photoPendingSizeBytes: 2048n }),
     }));
   });
 
   it('confirma una foto solo después de verificar tamaño y MIME en almacenamiento', async () => {
-    const { service, prisma, storage, record } = createHarness();
+    const { service, prisma, tx, storage, record } = createHarness();
     const pending = vehicleFixture({
       photoStatus: 'pending_upload',
       photoPendingObjectKey: 'users/u/vehicles/v/photos/random',
@@ -216,7 +217,7 @@ describe('VehiclesService', () => {
     const result = await service.confirmPhotoUpload(USER_ID, VEHICLE_ID);
 
     expect(storage.headObject).toHaveBeenCalledWith(pending.photoPendingObjectKey);
-    expect(prisma.vehicle.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(tx.vehicle.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ photoPendingObjectKey: pending.photoPendingObjectKey }),
       data: expect.objectContaining({ photoStatus: 'available', photoObjectKey: pending.photoPendingObjectKey }),
     }));

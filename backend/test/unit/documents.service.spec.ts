@@ -80,11 +80,14 @@ it('verifica la firma mágica PDF y solo entonces confirma file_status disponibl
   const updated = { ...doc, fileStatus: 'disponible', fileObjectKey: doc.pendingObjectKey,
     fileContentType: 'application/pdf', fileSizeBytes: 1024n, pendingObjectKey: null,
     pendingContentType: null, pendingSizeBytes: null, pendingUrlIssuedAt: null };
+  const tx = {
+    vehicleDocument: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  };
   const prisma = {
     vehicleDocument: {
       findFirst: jest.fn().mockResolvedValueOnce(doc).mockResolvedValueOnce(updated),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const storage = {
     headObject: jest.fn().mockResolvedValue({ contentLength: 1024, contentType: 'application/pdf' }),
@@ -93,7 +96,7 @@ it('verifica la firma mágica PDF y solo entonces confirma file_status disponibl
   const service = new DocumentsService(prisma, {} as FieldCryptoService, storage, config, { regenerateForDocument: jest.fn().mockResolvedValue(undefined), cancelForDocument: jest.fn().mockResolvedValue(undefined) } as never);
   const result = await service.confirmUpload('user-1', 'doc-1');
   expect(result.file_status).toBe('disponible');
-  expect(prisma.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+  expect(tx.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
     where: expect.objectContaining({ id: 'doc-1', userId: 'user-1', pendingObjectKey: doc.pendingObjectKey }),
     data: expect.objectContaining({ fileStatus: 'disponible', fileContentType: 'application/pdf', pendingOriginalFileName: null }),
   }));
@@ -188,11 +191,12 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
       fileObjectKey: 'users/u/v/documents/current', pendingObjectKey: null, pendingContentType: null,
       pendingSizeBytes: null, pendingUrlIssuedAt: null, pendingOriginalFileName: null, deletedAt: null,
     };
+    const tx = {
+      vehicleDocument: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
     const prisma = {
-      vehicleDocument: {
-        findFirst: jest.fn().mockResolvedValue(doc),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      },
+      vehicleDocument: { findFirst: jest.fn().mockResolvedValue(doc) },
+      $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaService;
     const storage = {
       createUploadUrl: jest.fn().mockResolvedValue({
@@ -200,17 +204,18 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
         requiredHeaders: { 'Content-Type': 'application/pdf' }, simulated: false,
       }),
     } as unknown as ObjectStorageService;
+    const outbox = { enqueueObject: jest.fn().mockResolvedValue(undefined) };
     const service = new DocumentsService(prisma, {} as FieldCryptoService, storage, config, {
       regenerateForDocument: jest.fn().mockResolvedValue(undefined),
       cancelForDocument: jest.fn().mockResolvedValue(undefined),
-    } as never);
+    } as never, outbox as never);
 
     const result = await service.createUploadUrl('user-1', 'doc-1', {
       content_type: 'application/pdf', size_bytes: 1024, file_name: 'nuevo.pdf', replace_file: true,
     });
 
     expect(result.file_status).toBe('disponible');
-    expect(prisma.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(tx.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ fileStatus: 'disponible', pendingObjectKey: null }),
       data: expect.objectContaining({ pendingOriginalFileName: 'nuevo.pdf' }),
     }));
@@ -232,11 +237,12 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
       fileSizeBytes: 1024n, originalFileName: 'nuevo.pdf', pendingObjectKey: null,
       pendingContentType: null, pendingSizeBytes: null, pendingUrlIssuedAt: null, pendingOriginalFileName: null,
     };
+    const tx = {
+      vehicleDocument: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
     const prisma = {
-      vehicleDocument: {
-        findFirst: jest.fn().mockResolvedValueOnce(doc).mockResolvedValueOnce(updated),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      },
+      vehicleDocument: { findFirst: jest.fn().mockResolvedValueOnce(doc).mockResolvedValueOnce(updated) },
+      $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaService;
     const storage = {
       headObject: jest.fn().mockResolvedValue({ contentLength: 1024, contentType: 'application/pdf' }),
@@ -252,12 +258,12 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
 
     expect(result.file_status).toBe('disponible');
     expect(result.original_file_name).toBe('nuevo.pdf');
-    expect(prisma.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(tx.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         fileObjectKey: doc.pendingObjectKey, originalFileName: 'nuevo.pdf', pendingOriginalFileName: null,
       }),
     }));
-    expect(storage.deleteObject).toHaveBeenCalledWith(doc.fileObjectKey);
+    expect(outbox.enqueueObject).toHaveBeenCalledWith(tx, 'user-1', doc.fileObjectKey, 'document_file_replaced');
   });
 
   it('elimina lógicamente un documento, cancela sus recordatorios y limpia sus archivos', async () => {
@@ -277,23 +283,28 @@ it('rechaza contenido cuyo tipo real no coincide con el MIME declarado', async (
       $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaService;
     const reminders = { cancelForDocument: jest.fn().mockResolvedValue(undefined) };
-    const storage = { deleteObject: jest.fn().mockResolvedValue(undefined) } as unknown as ObjectStorageService;
-    const service = new DocumentsService(prisma, {} as FieldCryptoService, storage, config, reminders as never);
+    const outbox = { enqueueObject: jest.fn().mockResolvedValue(undefined) };
+    const service = new DocumentsService(prisma, {} as FieldCryptoService, {} as ObjectStorageService, config, reminders as never, outbox as never);
 
     const result = await service.delete('user-1', 'doc-1');
 
     expect(result).toEqual(expect.objectContaining({ id: 'doc-1', status: 'deleted' }));
     expect(tx.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'doc-1', userId: 'user-1', deletedAt: null },
-      data: { deletedAt: expect.any(Date) },
+      where: {
+        id: 'doc-1', userId: 'user-1', deletedAt: null,
+        fileObjectKey: doc.fileObjectKey, pendingObjectKey: doc.pendingObjectKey,
+      },
+      data: expect.objectContaining({
+        deletedAt: expect.any(Date), fileObjectKey: null, pendingObjectKey: null,
+      }),
     }));
     expect(reminders.cancelForDocument).toHaveBeenCalledWith(tx, 'user-1', 'doc-1', expect.any(Date));
     expect(tx.insurancePolicy.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'policy-1', userId: 'user-1', deletedAt: null },
       data: expect.objectContaining({ deletedAt: expect.any(Date), status: 'archived' }),
     }));
-    expect(storage.deleteObject).toHaveBeenNthCalledWith(1, doc.fileObjectKey);
-    expect(storage.deleteObject).toHaveBeenNthCalledWith(2, doc.pendingObjectKey);
+    expect(outbox.enqueueObject).toHaveBeenNthCalledWith(1, tx, 'user-1', doc.fileObjectKey, 'document_deleted');
+    expect(outbox.enqueueObject).toHaveBeenNthCalledWith(2, tx, 'user-1', doc.pendingObjectKey, 'document_deleted');
   });
 
 });
