@@ -78,6 +78,7 @@ describe('UsersService — perfil y eliminación B1', () => {
       notificationPreference: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       deviceToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       syncDevice: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      authEmailToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       consentLog: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       vehicleDocument: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       insurancePolicy: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -104,6 +105,10 @@ describe('UsersService — perfil y eliminación B1', () => {
     expect(tx.refreshToken.updateMany).toHaveBeenCalled();
     expect(tx.deviceToken.updateMany).toHaveBeenCalled();
     expect(tx.syncDevice.updateMany).toHaveBeenCalled();
+    expect(tx.authEmailToken.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', consumedAt: null },
+      data: expect.objectContaining({ consumedAt: expect.any(Date) }),
+    }));
     expect(tx.consentLog.updateMany).toHaveBeenCalled();
     expect(tx.vehicleDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ deletedAt: expect.any(Date) }),
