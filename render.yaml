@@ -84,7 +84,7 @@ services:
       - key: ASSISTANCE_NOTIFICATION_MODE
         value: twilio
       - key: PUBLIC_API_BASE_URL
-        value: https://app-vehicular-backend.onrender.com
+        sync: false
       - key: FCM_MODE
         value: firebase
       - key: FIREBASE_SERVICE_ACCOUNT_BASE64
@@ -95,6 +95,8 @@ services:
         value: smtp
       - key: SMTP_HOST
         value: smtp.gmail.com
+      # Render Free blocks outbound SMTP on port 587. Real email delivery
+      # requires a paid Render web service or an HTTPS email provider.
       - key: SMTP_PORT
         value: 587
       - key: SMTP_SECURE
