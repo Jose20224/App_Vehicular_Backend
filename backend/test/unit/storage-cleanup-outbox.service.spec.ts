@@ -5,7 +5,7 @@ import type { AppConfigService } from '../../src/config/config.module';
 import type { AccountStorageCleanupService } from '../../src/security/account-storage-cleanup.service';
 
 const USER_ID = '018bcfe5-6800-7abc-8def-0123456789ab';
-const USER_PREFIX = 'users/018bcfe5-6800-7abc-8def-0123456789ab';
+const USER_PREFIX = 'users/018bcfe5-6800-7abc-8def-0123456789ab/';
 const OBJECT_KEY = 'users/018bcfe5-6800-7abc-8def-0123456789ab/vehicles/018bcfe5-6800-7abc-8def-0123456789ac/photos/file.webp';
 
 function config(storageMode: 'mock' | 'supabase' = 'supabase') {
@@ -78,8 +78,8 @@ describe('StorageCleanupOutboxService', () => {
 
     expect(createMany).toHaveBeenCalledTimes(2);
     expect(insertedKeys).toEqual([
-      'users/018bcfe5-6800-7abc-8def-0123456789ab',
-      'exports/018bcfe5-6800-7abc-8def-0123456789ab',
+      'users/018bcfe5-6800-7abc-8def-0123456789ab/',
+      'exports/018bcfe5-6800-7abc-8def-0123456789ab/',
     ]);
   });
 

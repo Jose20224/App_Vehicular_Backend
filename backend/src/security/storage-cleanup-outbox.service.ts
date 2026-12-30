@@ -57,7 +57,7 @@ export class StorageCleanupOutboxService {
     userId: string,
   ): Promise<void> {
     if (this.config.value.storageMode === 'mock') return;
-    const prefixes = [`users/${userId}`, `exports/${userId}`];
+    const prefixes = [`users/${userId}/`, `exports/${userId}/`];
     for (const prefix of prefixes) {
       await this.insertTask(tx, userId, prefix, true, 'account_deletion');
     }
@@ -83,7 +83,7 @@ export class StorageCleanupOutboxService {
     }
     if (
       isPrefix
-        ? objectKey !== `users/${userId}` && objectKey !== `exports/${userId}`
+        ? objectKey !== `users/${userId}/` && objectKey !== `exports/${userId}/`
         : !objectKey.startsWith(`users/${userId}/`)
     ) {
       throw new Error('La ruta de Storage no está dentro de los prefijos autorizados para el usuario.');
