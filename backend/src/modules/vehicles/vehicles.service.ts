@@ -303,14 +303,38 @@ export class VehiclesService {
         select: { id: true, fileObjectKey: true, pendingObjectKey: true },
       });
       for (const doc of documents) {
+        const changed = await tx.vehicleDocument.updateMany({
+          where: {
+            id: doc.id,
+            userId,
+            vehicleId: id,
+            deletedAt: null,
+            fileObjectKey: doc.fileObjectKey,
+            pendingObjectKey: doc.pendingObjectKey,
+          },
+          data: {
+            deletedAt,
+            fileObjectKey: null,
+            pendingObjectKey: null,
+            pendingContentType: null,
+            pendingSizeBytes: null,
+            pendingUrlIssuedAt: null,
+            pendingOriginalFileName: null,
+            fileContentType: null,
+            fileSizeBytes: null,
+          },
+        });
+        if (changed.count !== 1) {
+          throw new ConflictException({
+            code: 'VEHICLE_DOCUMENT_CHANGED',
+            message: 'Un documento cambió durante la eliminación del vehículo. Actualiza e inténtalo de nuevo.',
+            details: { document_id: doc.id },
+          });
+        }
         await this.cleanupOutbox?.enqueueObject(tx, userId, doc.fileObjectKey, 'document_deleted');
         if (doc.pendingObjectKey !== doc.fileObjectKey) {
           await this.cleanupOutbox?.enqueueObject(tx, userId, doc.pendingObjectKey, 'document_deleted');
         }
-      }
-      await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoObjectKey, 'vehicle_deleted');
-      if (vehicle.photoPendingObjectKey !== vehicle.photoObjectKey) {
-        await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoPendingObjectKey, 'vehicle_deleted');
       }
 
       await tx.reminder.updateMany({
@@ -322,27 +346,19 @@ export class VehiclesService {
         },
         data: { status: 'cancelled', cancelledAt: deletedAt },
       });
-      await tx.vehicleDocument.updateMany({
-        where: { userId, vehicleId: id, deletedAt: null },
-        data: {
-          deletedAt,
-          fileObjectKey: null,
-          pendingObjectKey: null,
-          pendingContentType: null,
-          pendingSizeBytes: null,
-          pendingUrlIssuedAt: null,
-          pendingOriginalFileName: null,
-          fileContentType: null,
-          fileSizeBytes: null,
-        },
-      });
       await tx.insurancePolicy.updateMany({
         where: { userId, vehicleId: id, deletedAt: null },
         data: { deletedAt, status: 'archived', archivedAt: deletedAt },
       });
 
       const updated = await tx.vehicle.updateMany({
-        where: { id, userId, deletedAt: null },
+        where: {
+          id,
+          userId,
+          deletedAt: null,
+          photoObjectKey: vehicle.photoObjectKey,
+          photoPendingObjectKey: vehicle.photoPendingObjectKey,
+        },
         data: {
           deletedAt,
           photoObjectKey: null,
@@ -355,7 +371,17 @@ export class VehiclesService {
           photoStatus: 'none',
         },
       });
-      if (updated.count !== 1) throw this.notFound();
+      if (updated.count !== 1) {
+        throw new ConflictException({
+          code: 'VEHICLE_PHOTO_CHANGED',
+          message: 'La fotografía cambió durante la eliminación del vehículo. Actualiza e inténtalo de nuevo.',
+          details: {},
+        });
+      }
+      await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoObjectKey, 'vehicle_deleted');
+      if (vehicle.photoPendingObjectKey !== vehicle.photoObjectKey) {
+        await this.cleanupOutbox?.enqueueObject(tx, userId, vehicle.photoPendingObjectKey, 'vehicle_deleted');
+      }
       return vehicle;
     });
 

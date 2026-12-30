@@ -130,7 +130,13 @@ export class DocumentsService {
         details: {},
       });
       const updated = await tx.vehicleDocument.updateMany({
-        where: { id: documentId, userId, deletedAt: null },
+        where: {
+          id: documentId,
+          userId,
+          deletedAt: null,
+          fileObjectKey: doc.fileObjectKey,
+          pendingObjectKey: doc.pendingObjectKey,
+        },
         data: {
           deletedAt,
           fileObjectKey: null,

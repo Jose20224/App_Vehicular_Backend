@@ -119,13 +119,7 @@ export class DataMaintenanceService {
     for (const row of rows) {
       if (!row.pendingObjectKey) continue;
       const queued = await this.prisma.$transaction(async (tx) => {
-        await this.cleanupOutbox.enqueueObject(
-          tx,
-          row.userId,
-          row.pendingObjectKey,
-          'abandoned_upload',
-        );
-        return tx.vehicleDocument.updateMany({
+        const changed = await tx.vehicleDocument.updateMany({
           where: {
             id: row.id,
             userId: row.userId,
@@ -141,6 +135,15 @@ export class DataMaintenanceService {
             pendingOriginalFileName: null,
           },
         });
+        if (changed.count === 1) {
+          await this.cleanupOutbox.enqueueObject(
+            tx,
+            row.userId,
+            row.pendingObjectKey,
+            'abandoned_upload',
+          );
+        }
+        return changed;
       });
       count += queued.count;
     }
@@ -170,13 +173,7 @@ export class DataMaintenanceService {
     for (const row of rows) {
       if (!row.photoPendingObjectKey) continue;
       const queued = await this.prisma.$transaction(async (tx) => {
-        await this.cleanupOutbox.enqueueObject(
-          tx,
-          row.userId,
-          row.photoPendingObjectKey,
-          'abandoned_upload',
-        );
-        return tx.vehicle.updateMany({
+        const changed = await tx.vehicle.updateMany({
           where: {
             id: row.id,
             userId: row.userId,
@@ -192,6 +189,15 @@ export class DataMaintenanceService {
             photoPendingUrlIssuedAt: null,
           },
         });
+        if (changed.count === 1) {
+          await this.cleanupOutbox.enqueueObject(
+            tx,
+            row.userId,
+            row.photoPendingObjectKey,
+            'abandoned_upload',
+          );
+        }
+        return changed;
       });
       count += queued.count;
     }
@@ -219,11 +225,7 @@ export class DataMaintenanceService {
     let count = 0;
     for (const row of rows) {
       const updated = await this.prisma.$transaction(async (tx) => {
-        await this.cleanupOutbox.enqueueObject(tx, row.userId, row.fileObjectKey, 'document_deleted');
-        if (row.pendingObjectKey !== row.fileObjectKey) {
-          await this.cleanupOutbox.enqueueObject(tx, row.userId, row.pendingObjectKey, 'document_deleted');
-        }
-        return tx.vehicleDocument.updateMany({
+        const changed = await tx.vehicleDocument.updateMany({
           where: {
             id: row.id,
             userId: row.userId,
@@ -242,6 +244,13 @@ export class DataMaintenanceService {
             fileSizeBytes: null,
           },
         });
+        if (changed.count === 1) {
+          await this.cleanupOutbox.enqueueObject(tx, row.userId, row.fileObjectKey, 'document_deleted');
+          if (row.pendingObjectKey !== row.fileObjectKey) {
+            await this.cleanupOutbox.enqueueObject(tx, row.userId, row.pendingObjectKey, 'document_deleted');
+          }
+        }
+        return changed;
       });
       count += updated.count;
     }
@@ -269,11 +278,7 @@ export class DataMaintenanceService {
     let count = 0;
     for (const row of rows) {
       const updated = await this.prisma.$transaction(async (tx) => {
-        await this.cleanupOutbox.enqueueObject(tx, row.userId, row.photoObjectKey, 'vehicle_deleted');
-        if (row.photoPendingObjectKey !== row.photoObjectKey) {
-          await this.cleanupOutbox.enqueueObject(tx, row.userId, row.photoPendingObjectKey, 'vehicle_deleted');
-        }
-        return tx.vehicle.updateMany({
+        const changed = await tx.vehicle.updateMany({
           where: {
             id: row.id,
             userId: row.userId,
@@ -292,6 +297,13 @@ export class DataMaintenanceService {
             photoStatus: 'none',
           },
         });
+        if (changed.count === 1) {
+          await this.cleanupOutbox.enqueueObject(tx, row.userId, row.photoObjectKey, 'vehicle_deleted');
+          if (row.photoPendingObjectKey !== row.photoObjectKey) {
+            await this.cleanupOutbox.enqueueObject(tx, row.userId, row.photoPendingObjectKey, 'vehicle_deleted');
+          }
+        }
+        return changed;
       });
       count += updated.count;
     }
