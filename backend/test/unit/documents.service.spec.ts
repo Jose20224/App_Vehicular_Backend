@@ -74,6 +74,7 @@ it('verifica la firma mágica PDF y solo entonces confirma file_status disponibl
     issuerName: null, validFrom: null, validUntil: null, fileStatus: 'pendiente_subida',
     pendingObjectKey: 'users/u/v/documents/random', pendingContentType: 'application/pdf',
     pendingSizeBytes: 1024n, pendingUrlIssuedAt: new Date(), fileObjectKey: null, fileContentType: null, fileSizeBytes: null,
+    originalFileName: null, pendingOriginalFileName: null,
     createdAt: new Date('2026-01-01T00:00:00Z'), updatedAt: new Date('2026-01-01T00:00:00Z'), deletedAt: null, syncVersion: 1n,
   };
   const updated = { ...doc, fileStatus: 'disponible', fileObjectKey: doc.pendingObjectKey,
